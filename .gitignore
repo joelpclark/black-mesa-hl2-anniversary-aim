@@ -1,0 +1,19 @@
+# Personal game config backups and Steam Cloud state (never publish)
+private/
+
+# Build output
+build/
+out/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+
+# Editors / OS
+.vs/
+.vscode/
+*.user
+Thumbs.db
+__pycache__/
