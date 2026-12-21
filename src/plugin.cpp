@@ -1,0 +1,74 @@
+// Source engine server plugin entry point. The engine loads us from bms/addons/hl2aim.vdf.
+//
+// We don't use the Source SDK: the engine only needs CreateInterface to hand back an object whose
+// vtable matches IServerPluginCallbacks (version 3, as in Source SDK 2013). Every method must keep the
+// exact parameter list, because __thiscall callees pop their own arguments.
+
+#include "camera_fix.h"
+#include "log.h"
+#include "version.h"
+
+#include <windows.h>
+#include <cstring>
+
+namespace {
+
+using CreateInterfaceFn = void*(__cdecl*)(const char* name, int* returnCode);
+enum PluginResult { PLUGIN_CONTINUE = 0, PLUGIN_OVERRIDE, PLUGIN_STOP };
+
+struct edict_t;
+class CCommand;
+
+void TryInstall() {
+    if (!hl2aim::CameraFixInstalled()) hl2aim::CameraFixInstall();
+}
+
+class Plugin {
+public:
+    virtual bool Load(CreateInterfaceFn /*interfaceFactory*/, CreateInterfaceFn /*gameServerFactory*/) {
+        hl2aim::LogInit();
+        hl2aim::Log("%s v%s loading.", HL2AIM_NAME, HL2AIM_VERSION);
+        TryInstall();  // client.dll may not be loaded yet; LevelInit retries
+        return true;
+    }
+    virtual void Unload() { hl2aim::CameraFixRemove(); }
+    virtual void Pause() { hl2aim::CameraFixRemove(); }
+    virtual void UnPause() { TryInstall(); }
+    virtual const char* GetPluginDescription() { return HL2AIM_NAME " v" HL2AIM_VERSION; }
+    virtual void LevelInit(const char* /*mapName*/) { TryInstall(); }
+    virtual void ServerActivate(edict_t* /*edicts*/, int /*edictCount*/, int /*clientMax*/) {}
+    virtual void GameFrame(bool /*simulating*/) {}
+    virtual void LevelShutdown() {}
+    virtual void ClientActive(edict_t* /*entity*/) {}
+    virtual void ClientDisconnect(edict_t* /*entity*/) {}
+    virtual void ClientPutInServer(edict_t* /*entity*/, const char* /*playerName*/) {}
+    virtual void SetCommandClient(int /*index*/) {}
+    virtual void ClientSettingsChanged(edict_t* /*edict*/) {}
+    virtual PluginResult ClientConnect(bool* /*allow*/, edict_t* /*entity*/, const char* /*name*/,
+                                       const char* /*address*/, char* /*reject*/, int /*maxRejectLen*/) {
+        return PLUGIN_CONTINUE;
+    }
+    virtual PluginResult ClientCommand(edict_t* /*entity*/, const CCommand& /*args*/) { return PLUGIN_CONTINUE; }
+    virtual PluginResult NetworkIDValidated(const char* /*userName*/, const char* /*networkId*/) {
+        return PLUGIN_CONTINUE;
+    }
+    virtual void OnQueryCvarValueFinished(int /*cookie*/, edict_t* /*player*/, int /*status*/,
+                                          const char* /*cvarName*/, const char* /*cvarValue*/) {}
+    virtual void OnEdictAllocated(edict_t* /*edict*/) {}
+    virtual void OnEdictFreed(const edict_t* /*edict*/) {}
+};
+
+Plugin g_plugin;
+
+} // namespace
+
+extern "C" __declspec(dllexport) void* __cdecl CreateInterface(const char* name, int* returnCode) {
+    if (name && (std::strcmp(name, "ISERVERPLUGINCALLBACKS003") == 0)) {
+        if (returnCode) *returnCode = 0;  // IFACE_OK
+        return &g_plugin;
+    }
+    if (returnCode) *returnCode = 1;  // IFACE_FAILED
+    return nullptr;
+}
+
+BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID) { return TRUE; }
