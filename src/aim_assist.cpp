@@ -1,5 +1,6 @@
 #include "aim_assist.h"
 
+#include "debug_state.h"
 #include "hl2_rules.h"
 #include "log.h"
 #include "netvars.h"
@@ -9,6 +10,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+
+extern "C" hl2aim::DebugState hl2aim_debug = {1};
 
 namespace hl2aim {
 namespace {
@@ -23,15 +26,6 @@ void __fastcall NoMagnetism(void* /*self*/, void* /*edx*/) {}
 uint8_t* g_magCallSite = nullptr;
 int32_t g_magOriginalRel = 0;
 bool g_magRemoved = false;
-
-bool WriteRel32(uint8_t* callSite, int32_t rel) {
-    DWORD old;
-    if (!VirtualProtect(callSite + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(callSite + 1, &rel, 4);
-    VirtualProtect(callSite + 1, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), callSite, 5);
-    return true;
-}
 
 bool FunctionPushes(const Module& m, uint8_t* fn, size_t len, const char* s) {
     uint8_t* str = FindString(m, s);
@@ -55,9 +49,11 @@ struct PlayerOffsets {
     int origin = -1;          // m_vecOrigin
     int viewOffset = -1;      // m_vecViewOffset[0..2]
     int activeWeapon = -1;    // m_hActiveWeapon (EHANDLE)
+    int velocity = -1;        // m_vecVelocity[0..2]
+    int vehicle = -1;         // m_hVehicle (EHANDLE)
     bool ok() const {
         return onTarget >= 0 && aimTarget >= 0 && aimPoint >= 0 && origin >= 0 && viewOffset >= 0 &&
-               activeWeapon >= 0;
+               activeWeapon >= 0 && velocity >= 0 && vehicle >= 0;
     }
 };
 
@@ -74,6 +70,16 @@ bool g_announced = false;
 bool g_gate = false;
 float g_nextGate = 0.0f;
 float g_lastRealtime = -1.0f;
+uint64_t g_lastApplyMs = 0;
+
+// Strafe pull state
+constexpr uint32_t kNoHandle = 0xFFFFFFFFu;
+Vec3 g_aimPoint{};                  // HL2's m_vecAutoAimPoint, taken when the gate is evaluated
+uint32_t g_gateTarget = kNoHandle;  // the target it belongs to
+uint32_t g_lastTarget = kNoHandle;  // the target at the previous call, and where it was
+Vec3 g_lastTargetPos{};
+float g_lastCurtime = -1.0f;
+float g_curtimeMoved = 0.0f;        // realtime when curtime last changed (it stands still while paused)
 
 template <typename T>
 T Read(uint8_t* p, int offset) {
@@ -101,36 +107,35 @@ bool ResolvePlayer(ClientClass* cls) {
     o.origin = NetvarOffset(cls, "m_vecOrigin");
     o.viewOffset = NetvarOffset(cls, "m_vecViewOffset[0]");
     o.activeWeapon = NetvarOffset(cls, "m_hActiveWeapon");
+    o.velocity = NetvarOffset(cls, "m_vecVelocity[0]");
+    o.vehicle = NetvarOffset(cls, "m_hVehicle");
     g_player = o;
     if (!o.ok()) {
         LogWarn("Aim assist: player fields not found in %s (onTarget %d, target %d, point %d, origin %d, "
-                "viewOffset %d, weapon %d). HL2 slowdown disabled.",
+                "viewOffset %d, weapon %d, velocity %d, vehicle %d). HL2 aim assist disabled.",
                 cls->networkName ? cls->networkName : "?", o.onTarget, o.aimTarget, o.aimPoint, o.origin,
-                o.viewOffset, o.activeWeapon);
+                o.viewOffset, o.activeWeapon, o.velocity, o.vehicle);
         g_failed = true;
         return false;
     }
     if (!g_announced) {
         g_announced = true;
-        Log("Aim assist: HL2 Enhanced slowdown active (%s: onTarget +0x%X, target +0x%X, point +0x%X, "
-            "origin +0x%X, viewOffset +0x%X, weapon +0x%X).",
+        Log("Aim assist: HL2 Enhanced slowdown and strafe pull active (%s: onTarget +0x%X, target +0x%X, point +0x%X, "
+            "origin +0x%X, viewOffset +0x%X, weapon +0x%X, velocity +0x%X, vehicle +0x%X).",
             cls->networkName ? cls->networkName : "?", o.onTarget, o.aimTarget, o.aimPoint, o.origin,
-            o.viewOffset, o.activeWeapon);
+            o.viewOffset, o.activeWeapon, o.velocity, o.vehicle);
     }
     return true;
 }
 
-// HL2's target flag for the candidate Black Mesa's server networked, re-evaluated every 0.1 s.
-bool EvaluateGate(uint8_t* player, uint8_t* target, const float angles[3]) {
-    if (!target) return false;
-    // Crosshair directly on the target: HL2's "natural" hit, which sets the flag with no radius test.
-    if (Read<uint8_t>(player, g_player.onTarget)) return true;
-
+Vec3 EyePosition(uint8_t* player) {
     Vec3 origin = Read<Vec3>(player, g_player.origin);
     Vec3 viewOffset = Read<Vec3>(player, g_player.viewOffset);
-    Vec3 eye{origin.x + viewOffset.x, origin.y + viewOffset.y, origin.z + viewOffset.z};
-    Vec3 center = Read<Vec3>(player, g_player.aimPoint);  // Black Mesa's BodyTarget for the candidate
+    return {origin.x + viewOffset.x, origin.y + viewOffset.y, origin.z + viewOffset.z};
+}
 
+// HL2's GetAutoAimRadius x WeaponAutoAimScale for this target and the weapon in hand.
+float TargetRadius(uint8_t* player, uint8_t* target) {
     float radius = hl2::kNpcRadius;
     ClientClass* tc = ClassOf(target);
     if (tc && tc->networkName && std::strstr(tc->networkName, "Prop")) radius = hl2::kPropRadius;
@@ -138,8 +143,24 @@ bool EvaluateGate(uint8_t* player, uint8_t* target, const float angles[3]) {
     uint8_t* weapon = EntityByHandle(Read<uint32_t>(player, g_player.activeWeapon));
     ClientClass* wc = ClassOf(weapon);
     if (wc && wc->networkName && std::strcmp(wc->networkName, "CWeapon_357") == 0) radius *= hl2::k357Scale;
+    return radius;
+}
 
-    return hl2::WithinGate(eye, hl2::Forward(angles[0], angles[1]), angles[0], center, radius);
+// HL2's target flag for the candidate Black Mesa's server networked, re-evaluated every 0.1 s.
+bool EvaluateGate(uint8_t* player, uint8_t* target, const float angles[3]) {
+    if (!target) return false;
+    Vec3 eye = EyePosition(player);
+    Vec3 forward = hl2::Forward(angles[0], angles[1]);
+    Vec3 center = Read<Vec3>(player, g_player.aimPoint);  // Black Mesa's BodyTarget for the candidate
+    // Crosshair directly on the target: HL2's "natural" hit, which sets the flag with no radius test. HL2's aim
+    // point is then where the crosshair hits, so the pull holds that spot instead of dragging to the body's middle.
+    if (Read<uint8_t>(player, g_player.onTarget)) {
+        float along = hl2::Dot(hl2::Sub(center, eye), forward);
+        g_aimPoint = {eye.x + forward.x * along, eye.y + forward.y * along, eye.z + forward.z * along};
+        return true;
+    }
+    g_aimPoint = center;
+    return hl2::WithinGate(eye, forward, angles[0], center, TargetRadius(player, target));
 }
 
 float TargetDistSqr(uint8_t* player, uint8_t* target) {
@@ -152,7 +173,42 @@ float TargetDistSqr(uint8_t* player, uint8_t* target) {
     return hl2::Dot(d, d);
 }
 
+// HL2's strafe pull: yaw only, on top of the (already slowed) stick movement.
+void StrafePull(uint8_t* player, uint8_t* target, uint32_t handle, const float before[3], float* viewangles,
+                float dt) {
+    // HL2 moves its aim point by the target's movement since the previous call.
+    Vec3 aim = g_aimPoint;
+    int off = OriginOffset(ClassOf(target));
+    if (off >= 0) {
+        Vec3 pos = Read<Vec3>(target, off);
+        if (handle == g_lastTarget) {
+            Vec3 moved = hl2::Sub(pos, g_lastTargetPos);
+            aim = {aim.x + moved.x, aim.y + moved.y, aim.z + moved.z};
+        }
+        g_lastTarget = handle;
+        g_lastTargetPos = pos;
+    }
+    if (Read<uint32_t>(player, g_player.vehicle) != kNoHandle) return;  // HL2: not in vehicles
+    if (dt > 0.1f) dt = 0.1f;  // the engine's own frametime limit
+
+    Vec3 toAim = hl2::Sub(aim, EyePosition(player));
+    float step = hl2::PullStep(hl2::Forward(before[0], before[1]), Read<Vec3>(player, g_player.velocity), toAim, dt);
+    if (step <= 0.0f) return;
+    float pitch, yaw;
+    hl2::AnglesOf(toAim, &pitch, &yaw);
+    viewangles[1] = hl2::ApproachYaw(viewangles[1], yaw, step);
+}
+
 } // namespace
+
+bool ControllerActive() { return g_lastApplyMs != 0 && GetTickCount64() - g_lastApplyMs < 500; }
+
+float Hl2TargetRadius(int entityIndex) {
+    uint8_t* player = EntityByIndex(1);
+    uint8_t* target = EntityByIndex(entityIndex);
+    if (!player || !target || !g_player.ok() || ClassOf(player) != g_player.cls) return -1.0f;
+    return TargetRadius(player, target);
+}
 
 bool MagnetismRemoved() { return g_magRemoved; }
 
@@ -207,17 +263,27 @@ void MagnetismRestore() {
     Log("Aim assist: Black Mesa's view pull restored.");
 }
 
-void SlowdownReset() {
+void AimAssistReset() {
     g_gate = false;
+    hl2aim_debug.gate = 0;
     g_nextGate = 0.0f;
     g_lastRealtime = -1.0f;
+    g_gateTarget = kNoHandle;
+    g_lastTarget = kNoHandle;
+    g_lastCurtime = -1.0f;
     g_player = PlayerOffsets{};
     g_originCount = 0;
 }
 
-void SlowdownApply(const float before[3], float* viewangles, float realtime, float curtime) {
+void AimAssistApply(const float before[3], float* viewangles, float realtime, float curtime) {
     float dt = (g_lastRealtime >= 0.0f) ? realtime - g_lastRealtime : 0.0f;
     g_lastRealtime = realtime;
+    g_lastApplyMs = GetTickCount64();
+    if (curtime != g_lastCurtime) {
+        g_lastCurtime = curtime;
+        g_curtimeMoved = realtime;
+    }
+    bool paused = realtime - g_curtimeMoved > 0.1f;
     if (g_failed || !EntitiesInit()) return;
 
     uint8_t* player = EntityByIndex(1);  // single player: the local player is entity 1
@@ -225,20 +291,27 @@ void SlowdownApply(const float before[3], float* viewangles, float realtime, flo
     if (!cls || !cls->networkName || !std::strstr(cls->networkName, "Player")) return;
     if (!ResolvePlayer(cls)) return;
 
-    uint8_t* target = EntityByHandle(Read<uint32_t>(player, g_player.aimTarget));
+    uint32_t handle = Read<uint32_t>(player, g_player.aimTarget);
+    uint8_t* target = EntityByHandle(handle);
 
     // HL2's server refreshes the flag every 0.1 s (next = curtime + 0.1 once curtime - next > -0.001).
     if (curtime - g_nextGate > -0.001f || g_nextGate - curtime > 1.0f) {
         g_gate = EvaluateGate(player, target, before);
+        g_gateTarget = handle;
+        hl2aim_debug.gate = g_gate;
+        std::memcpy(hl2aim_debug.aimPoint, &g_aimPoint, sizeof g_aimPoint);
         g_nextGate = curtime + hl2::kGateInterval;
     }
-    if (!g_gate) return;
+    if (!g_gate) {
+        g_lastTarget = kNoHandle;
+        return;
+    }
 
     // HL2's threshold and speed term use one frame's movement, and HL2 ran at 60 fps on the Steam Deck.
     // Express this frame's movement as the movement a 60 fps frame would have had at the same turn rate,
     // so the slowdown is the same at any Black Mesa frame rate.
-    if (dt <= 0.0f || dt > 0.25f) dt = kReferenceFrameTime;
-    float toReference = kReferenceFrameTime / dt;
+    float slowDt = (dt <= 0.0f || dt > 0.25f) ? kReferenceFrameTime : dt;
+    float toReference = kReferenceFrameTime / slowDt;
     float distSqr = TargetDistSqr(player, target);
     for (int axis = 0; axis < 2; ++axis) {
         float delta = viewangles[axis] - before[axis];
@@ -246,6 +319,7 @@ void SlowdownApply(const float before[3], float* viewangles, float realtime, flo
         float in = std::fabs(delta) * toReference * hl2::kInputPerDegree;
         viewangles[axis] = before[axis] + delta * hl2::SlowdownFactor(in, distSqr);
     }
+    if (target && handle == g_gateTarget && !paused) StrafePull(player, target, handle, before, viewangles, dt);
 }
 
 } // namespace hl2aim

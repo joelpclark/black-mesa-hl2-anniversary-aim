@@ -1,7 +1,7 @@
-"""Offline check of the plugin's search steps against a client.dll on disk (mirrors src/camera_fix.cpp).
+"""Offline check of the plugin's search steps against client.dll, and server.dll next to it (mirrors src/).
 usage: python check_patterns.py "<Black Mesa>/bms/bin/client.dll"
 """
-import re, struct, sys
+import os, re, struct, sys
 
 data = open(sys.argv[1], 'rb').read()
 pe = struct.unpack_from('<I', data, 0x3c)[0]
@@ -88,8 +88,58 @@ if len(cands) == 1:
 
 # --- v0.2: interfaces and network names the slowdown looks up at run time
 for s in ('VClientEntityList003', 'm_fOnTarget', 'm_hAutoAimTarget', 'm_vecAutoAimPoint', 'm_vecOrigin',
-          'm_vecViewOffset[0]', 'm_hActiveWeapon', 'CWeapon_357', 'CBlackMesaPlayer'):
+          'm_vecViewOffset[0]', 'm_hActiveWeapon', 'CWeapon_357', 'CBlackMesaPlayer',
+          'm_vecVelocity[0]', 'm_hVehicle'):
     found = str_va(s) is not None
     print('6. string %-22s %s' % (s, 'present' if found else 'MISSING')); ok &= found
+# --- v0.4: server.dll, the guns' firing function and the auto-aim function (mirrors src/bullet_bend.cpp)
+srv = open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), 'server.dll'), 'rb').read()
+pe = struct.unpack_from('<I', srv, 0x3c)[0]
+sbase = struct.unpack_from('<I', srv, pe + 24 + 28)[0]
+ssecs = []
+for i in range(struct.unpack_from('<H', srv, pe + 6)[0]):
+    o = pe + 24 + struct.unpack_from('<H', srv, pe + 20)[0] + i * 40
+    ssecs.append((srv[o:o + 8].rstrip(b'\0'),) + struct.unpack_from('<IIII', srv, o + 8))
+_, vsz, va, rsz, raw = next(x for x in ssecs if x[0] == b'.text')
+stext, stext_va = srv[raw:raw + min(vsz, rsz)], sbase + va
+
+def file_to_va(p):
+    return next((sbase + v + p - r for _, _, v, rs, r in ssecs if r <= p < r + rs), None)
+
+def va_to_file(a):
+    return next((a - sbase - v + r for _, vs, v, rs, r in ssecs if v <= a - sbase < v + min(vs, rs)), None)
+
+def from_source(name):
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'bullet_bend.cpp')).read()
+    body = re.search(name + r' = \{(.*?)\};', src, re.S).group(1)
+    vals = [int(t, 16) for t in re.findall(r'0x[0-9A-Fa-f]+', re.sub(r'//.*', '', body))]
+    return b''.join(b'.' if t == 0x100 else re.escape(bytes([t])) for t in vals)
+
+found = {}
+for name, what in (('kFirePattern', 'firing function'), ('kAutoaimPattern', 'auto-aim function')):
+    hits = [stext_va + m.start() for m in re.finditer(from_source(name), stext, re.S)]
+    print('7. server %s:' % what, [hex(h) for h in hits]); ok &= len(hits) == 1
+    found[name] = hits[0] if hits else None
+fcalls = [stext_va + m.start() for m in re.finditer(rb'\xe8', stext) if m.start() + 5 <= len(stext)
+          and stext_va + m.start() + 5 + struct.unpack_from('<i', stext, m.start() + 1)[0] == found['kFirePattern']]
+print('8. gun calls to it (5 expected):', len(fcalls), [hex(c) for c in fcalls]); ok &= len(fcalls) == 5
+
+# The player class: type descriptor -> complete object locator -> vtable; the auto-aim function must be the player's own.
+td = file_to_va(srv.find(b'.?AVCBlackMesaPlayer@@\0') - 8)
+tables = []
+for m in re.finditer(re.escape(struct.pack('<I', td)), srv):
+    loc = m.start() - 12
+    if loc % 4 == 0 and srv[loc:loc + 8] == b'\0' * 8 and file_to_va(loc):
+        for n in re.finditer(re.escape(struct.pack('<I', file_to_va(loc))), srv):
+            tables.append(n.start() + 4)
+slots = []
+for t in tables:
+    for i in range(0x800 // 4):
+        f, = struct.unpack_from('<I', srv, t + 4 * i)
+        if not stext_va <= f < stext_va + len(stext): break
+        if f == found['kAutoaimPattern']: slots.append(hex(4 * i))
+print('9. player class found:', len(tables), 'vtable; auto-aim function at slot', slots)
+ok &= len(tables) == 1 and len(slots) == 1
+
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

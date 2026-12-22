@@ -78,4 +78,25 @@ uint8_t* FindPattern(uint8_t* from, size_t len, const std::vector<int>& pattern)
     return nullptr;
 }
 
+std::vector<uint8_t*> FindPatternAll(const Module& m, const std::vector<int>& pattern) {
+    std::vector<uint8_t*> out;
+    uint8_t* p = m.text.begin;
+    while (p < m.text.end) {
+        uint8_t* hit = FindPattern(p, static_cast<size_t>(m.text.end - p), pattern);
+        if (!hit) break;
+        out.push_back(hit);
+        p = hit + 1;
+    }
+    return out;
+}
+
+bool WriteRel32(uint8_t* callSite, int32_t rel) {
+    DWORD old;
+    if (!VirtualProtect(callSite + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
+    std::memcpy(callSite + 1, &rel, 4);
+    VirtualProtect(callSite + 1, 4, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), callSite, 5);
+    return true;
+}
+
 } // namespace hl2aim

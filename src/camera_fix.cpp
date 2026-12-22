@@ -49,17 +49,8 @@ void __fastcall CameraHook(void* self, void* edx, float frametime, float* viewan
     if (globals) {
         float realtime = *reinterpret_cast<float*>(globals + 0x00);  // CGlobalVarsBase::realtime
         float curtime = *reinterpret_cast<float*>(globals + 0x0C);   // CGlobalVarsBase::curtime
-        SlowdownApply(before, viewangles, realtime, curtime);
+        AimAssistApply(before, viewangles, realtime, curtime);
     }
-}
-
-bool WriteRel32(uint8_t* callSite, int32_t rel) {
-    DWORD old;
-    if (!VirtualProtect(callSite + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(callSite + 1, &rel, 4);
-    VirtualProtect(callSite + 1, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), callSite, 5);
-    return true;
 }
 
 } // namespace
@@ -120,7 +111,7 @@ bool CameraFixInstall() {
         return false;
     }
     g_lastFrame = -1;
-    SlowdownReset();
+    AimAssistReset();
     g_installed = true;
     Log("Camera fix active: Steam Input camera now applies once per frame (client+0x%X).",
         static_cast<unsigned>(fn - client.base));

@@ -490,3 +490,84 @@ an explosive barrel 207-328 units away at 60 fps, right stick never touched (0 o
 Result: 2.03 (+/- 0.02) times the formula, so both calls count and the pull peaks at about 18 deg/s. Single frames
 scatter because ticks and frames don't line up. The plugin applies the doubled step once per frame;
 `tests/rules_test.cpp` replays the recording through the plugin's own function: 1.009 over 1076 frames.
+
+### v0.4: bending Black Mesa's shots
+
+- Every gun shot goes through one server function, 0x1034eda0 `(shooter, position, angles, type, mode, extra)`, called
+  from 5 places: the shared gun attack 0x10490320 (twice), the shotgun 0x1048ca00, and two calls for weapons held by
+  other characters (0x10490e70, 0x1048ce80). The plugin redirects those 5 calls and only acts when the shooter is
+  `CBlackMesaPlayer` and Black Mesa's Steam Input camera code ran in the last 0.5 s (a controller is active).
+- It asks the game's own `GetAutoaimVector` (0x1022d2e0) for the shot direction, then keeps the answer only if the target
+  passes HL2's rule: 48 units (24 for props), x0.6 for the .357, 2160 units, 0.99.
+- Black Mesa's target picker 0x10363760 follows HL2's 0x101fbd00: same score, line-of-sight test, friend test,
+  flying exception and 30-90 deg look-down exception. Differences: its angle limit is 0.9921875 (7.2 deg) where
+  HL2's is 0.99 (8.1 deg), so v0.2-v0.4 all miss HL2's outer 0.9 deg on targets nearer than about 380 units; and
+  its direct-hit test leaves out Black Mesa's separate recoil (+0x14bc).
+- Not traced: whether Black Mesa's client draws the player's tracer from the server's direction or its own.
+- `tests/hooks_test.cpp` installs and removes every patch on the real client.dll and server.dll without running them.
+
+### v0.3 and v0.4 in Black Mesa, measured (`tools/strafe.py record <pid> bm`, 2026-12-21)
+
+v0.4.0 (build sha1 4078e4a4...), one enemy, 60 s at about 106 fps. `measurements/strafe_bm_v04_enemy.csv` and `..._shots.csv`.
+
+Strafe pull: 2.00 (+/- 0.01) times the one-call formula over 1583 frames, against HL2's 2.03 (+/- 0.02). At full speed 17.7 deg/s
+(HL2 18.1). Standing still near the target: 408 frames, largest turn 0.021 deg.
+
+A first analysis gave 1.90. On a direct hit the aim point is reset to the crosshair every 0.1 s, so the pull has nothing
+to do in that frame; the player's position then moves on and the recorder saw about 0.5 deg "left". HL2's recording has
+the same frames (its aim point wandered 27 units across a fixed barrel). The analysis now also looks from the old position.
+
+Shots, 22 recorded:
+
+| Crosshair | Shots | Result |
+|---|---|---|
+| On the enemy | 7 | not bent |
+| Near miss, 22-37 units from the body's middle (limit 48) | 7 | all bent, 3.1-6.2 deg |
+| No target found | 8 | not bent |
+
+Of those 8, the enemy's last known position was 8.2-12.7 deg off for 7, outside HL2's 8.1 deg limit too. For the eighth
+(t=50.10) it was 5 deg off, but the game's separate 0.1 s check lost the enemy at the same moment and found it 6 deg further on 0.5 s
+later, so it had probably moved behind something; not confirmed. No shot landed between 7.2 and 8.1 deg, where the two games
+differ. Not recorded: whether each shot did damage, bursts, props, the other guns.
+
+### v0.4 in normal play: Surface Tension (2026-12-21)
+
+Five minutes of ordinary play with soldiers, same v0.4.0 build, 60 fps, 16019 of 16034 frames, 30 different targets, 21 seen dying.
+`measurements/play_bm_v04_surface_tension.csv`, `..._shots.csv`, `..._health.csv`. "Hurt" = the watched target lost health within
+0.12 s, each loss counted for one shot; other damage sources can't be told apart.
+
+| Gun | Straight at an enemy | hurt | Near miss, bent | hurt |
+|---|---|---|---|---|
+| Glock | 33 | 24 (73%) | 40 | 33 (82%) |
+| MP5 | 42 | 22 (52%) | 45 | 20 (44%) |
+| .357 | 4 | 4 | 4 | 4 |
+
+- 291 shots, all following the rule: 89 bent, 79 straight at a target (untouched), 43 near an enemy but outside HL2's limits (untouched),
+  80 with no target. The .357 used its smaller 28.8-unit limit.
+- Bent Glock shots went from 25 units off the body's middle to 5 (medians). Bent MP5 shots went from 30 to 23, because its recoil
+  (2.3 deg at the median shot) stays in: Black Mesa's function adds recoil back after bending. HL2's formula doesn't remove view punch either.
+  MP5 shots aimed straight at an enemy suffer the same way (52% hurt), so this is the gun, not the bending.
+- Strafe pull: 1.87 (+/- 0.13) times the one-call formula over 143 usable frames, consistent with 2.
+- Seven view steps over 1 deg with the stick at rest: all in the frame the stick was let go, none near a target, most in slow
+  frames. The largest (61 deg) was a 0.42 s freeze while turning. Not the plugin's aim assist.
+- The slowdown can't be read from this recording: too few frames with a steady stick near a target (25 at 50-60%, almost none above). The
+  controlled v0.2 recordings remain the evidence for it.
+- Not covered: the shotgun, barrels.
+
+### View jumps in normal play: frame stalls, not the plugin (2026-12-21)
+
+The user felt the view jump during the Surface Tension run. Same fight, 2019 laptop (RTX 2080 Max-Q, i7-8750H), max settings, launched with
+`-disabledxvk`. Reloads and loading left out. `python tools/frametimes.py report <csv>...`
+
+| Run | Plugin | Play | Stalls >= 50 ms | >= 100 ms | View moved > 8 deg in one stalled frame |
+|---|---|---|---|---|---|
+| 4K, no cap (`play_bm_v04_surface_tension`) | yes | 4.5 min | 20.0/min | 4.4/min | 11 |
+| 4K, `+fps_max 60` (`frametimes_bm_v04_cap60`) | yes | 2.8 min | 14.8/min | 4.0/min | 1 |
+| 1080p, `+fps_max 60` (`frametimes_bm_v04_cap60_1080p`) | yes | 3.0 min | 6.0/min | 0.7/min | 2 |
+| 1080p, `+fps_max 60` (`frametimes_bm_nomod_cap60_1080p`) | **no** | 2.9 min | 8.5/min | 1.0/min | 2 |
+
+- The jumps are ordinary turning during a stalled frame: the view never turned faster than about 250 deg/s, the normal full-stick speed.
+- Stalls and jumps are as common without the plugin, so it isn't what causes them. One run each: too few stalls to rule out a small effect.
+- Resolution made the biggest difference. The cap alone went with fewer jumps, but these are small counts.
+- Many of the stalls with the plugin at 1080p sit on a 2.0 s beat (12 of 18, chance about 2). Without it the sign is weaker
+  (9 of 25). Its cause is unknown; nothing in the plugin runs every 2 s.

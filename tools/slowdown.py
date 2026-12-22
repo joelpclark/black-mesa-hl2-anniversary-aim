@@ -10,16 +10,18 @@ frame) is not slowed. If the movement is split between the calls, it is.
 
 Method: frames without the flag give the unslowed turn speed for each stick position. Frames with the flag are
 compared with that. Stand still while recording, because HL2 also pulls the view while strafing.
-For Black Mesa the flag is the plugin's own on/off state (its address belongs to one build, checked by hash), and
+For Black Mesa the flag is the plugin's own on/off state, and
 movement is scaled to a 60 fps frame, as the plugin does. `miss` and `deflection` allow an independent check of
 when that state should be on.
 Offsets: see tools/aimgate.py and research/findings.md.
 """
 import csv, hashlib, math, os, statistics as st, sys
 
+import plugin_state
+
 FIELDS = ['t', 'frame', 'realtime', 'pitch', 'yaw', 'stick_x', 'stick_y', 'onTarget', 'flag', 'hasTarget', 'dist', 'yawOffset']
 BM_FIELDS = FIELDS + ['gate', 'miss', 'deflection']  # crosshair ray to the aim point: units, degrees
-PLUGIN = {'23ea2978af490436d983f460a1f329785e5a2cab': 0x24a13}  # build sha1 -> g_gate RVA (first store in SlowdownReset)
+PLUGIN = {'23ea2978af490436d983f460a1f329785e5a2cab': 0x24a13}  # v0.2.0's sha1 -> g_gate RVA; later builds export it
 HL2_SWEEP = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'research', 'measurements',
                          'slowdown_hl2_barrel_60fps.csv')
 
@@ -75,11 +77,15 @@ def record(pid, game, secs, out):
     if game == 'bm':
         if not pl:
             sys.exit('the plugin is not loaded')
-        with open(pl[1], 'rb') as f:
-            sha = hashlib.sha1(f.read()).hexdigest()
-        if sha not in PLUGIN:
-            sys.exit(f'unknown plugin build {sha}: add its g_gate address to PLUGIN')
-        gate_at = pl[0] + PLUGIN[sha]
+        rva = plugin_state.export_rva(pl[1])
+        if rva is None:
+            with open(pl[1], 'rb') as f:
+                sha = hashlib.sha1(f.read()).hexdigest()
+            if sha not in PLUGIN:
+                sys.exit(f'unknown plugin build {sha}')
+            gate_at = pl[0] + PLUGIN[sha]
+        else:
+            gate_at = pl[0] + rva + plugin_state.GATE
 
     got = ctypes.c_size_t()
 

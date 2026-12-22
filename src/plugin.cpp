@@ -5,6 +5,7 @@
 // exact parameter list, because __thiscall callees pop their own arguments.
 
 #include "aim_assist.h"
+#include "bullet_bend.h"
 #include "camera_fix.h"
 #include "log.h"
 #include "version.h"
@@ -23,9 +24,11 @@ class CCommand;
 void TryInstall() {
     if (!hl2aim::CameraFixInstalled()) hl2aim::CameraFixInstall();
     if (!hl2aim::MagnetismRemoved()) hl2aim::MagnetismRemoveInstall();
+    if (!hl2aim::BulletBendInstalled()) hl2aim::BulletBendInstall();
 }
 
 void RemoveAll() {
+    hl2aim::BulletBendRestore();
     hl2aim::MagnetismRestore();
     hl2aim::CameraFixRemove();
 }

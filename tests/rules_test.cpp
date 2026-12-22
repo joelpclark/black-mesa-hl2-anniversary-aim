@@ -2,6 +2,7 @@
 //  1. SlowdownFactor against values worked out by hand from HL2's disassembled formula.
 //  2. WithinGate against HL2's own target flag, recorded live (research/measurements/aimgate_hl2_barrel_*.csv):
 //     with HL2's radius for props (24) the rule must reproduce the recorded flag.
+//  3. PullStep against HL2's recorded strafe pull (strafe_hl2_barrel_60fps.csv).
 // Build and run: tests\run_tests.cmd
 #include "../src/hl2_rules.h"
 
@@ -82,6 +83,41 @@ static double Agreement(const std::vector<Sample>& s, float radius, float center
     return static_cast<double>(ok) / total;
 }
 
+// Replays HL2's strafe recording: the turn HL2 made divided by the turn PullStep predicts, summed over the frames
+// where the view was still far enough from the aim point that the pull wasn't cut short.
+static double PullRatio(const std::string& path, int* frames) {
+    std::ifstream f(path);
+    std::string line;
+    std::getline(f, line);
+    std::vector<std::vector<double>> r;
+    while (std::getline(f, line)) {
+        std::stringstream ss(line);
+        std::string c;
+        std::vector<double> v;
+        while (std::getline(ss, c, ',')) v.push_back(std::atof(c.c_str()));
+        if (v.size() == 23) r.push_back(v);
+    }
+    enum { FRAME = 1, TIME, PITCH, YAW, RX, RY, X, Y, Z, VX, VY, VZ, EYE, HAS = 16, AX, AY, AZ };
+    double got = 0, want = 0;
+    *frames = 0;
+    for (size_t i = 1; i + 1 < r.size(); ++i) {
+        const auto &a = r[i - 1], &b = r[i];
+        if (b[FRAME] != a[FRAME] + 1 || !a[HAS] || !b[HAS] || !r[i + 1][HAS]) continue;
+        if (std::fabs(b[RX]) > 0.25 || std::fabs(b[RY]) > 0.25) continue;
+        Vec3 vel{float(b[VX]), float(b[VY]), float(b[VZ])};
+        Vec3 toAim{float(b[AX] - b[X]), float(b[AY] - b[Y]), float(b[AZ] - b[Z] - b[EYE])};
+        float step = PullStep(Forward(float(a[PITCH]), float(a[YAW])), vel, toAim, float(b[TIME] - a[TIME]));
+        float pitch, yaw;
+        AnglesOf(toAim, &pitch, &yaw);
+        float left = WrapDegrees(yaw - float(a[YAW]));
+        if (step < 0.02f || std::fabs(left) < 1.5f * step + 0.02f) continue;
+        want += step;
+        got += WrapDegrees(float(b[YAW] - a[YAW])) * (left > 0 ? 1 : -1);
+        ++*frames;
+    }
+    return want > 0 ? got / want : 0;
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : "research/measurements";
 
@@ -119,6 +155,27 @@ int main(int argc, char** argv) {
         std::snprintf(msg, sizeof msg, "%s: radius 24 matches HL2's flag in %.1f%% of %zu samples (12: %.1f%%, 48: %.1f%%)",
                       name, 100 * a24, s.size(), 100 * a12, 100 * a48);
         Expect(a24 >= 0.95 && a24 > a12 && a24 > a48, msg);
+    }
+
+    // --- PullStep: 18 deg/s at most (9 per call, two calls per frame).
+    Vec3 ahead{1, 0, 0};
+    Expect(Near(PullStep(ahead, {0, 190, 0}, {200, 0, 0}, 0.1f), 1.8f), "full-speed strafe, target ahead: 18 deg/s");
+    Expect(Near(PullStep(ahead, {0, 60, 0}, {200, 0, 0}, 0.1f), 0.9f), "60 units/s: half the pull");
+    Expect(PullStep(ahead, {0, 15, 0}, {200, 0, 0}, 0.1f) == 0.0f, "under 20 units/s: no pull");
+    Expect(PullStep(ahead, {190, 0, 0}, {200, 0, 0}, 0.1f) == 0.0f, "walking straight at it: no pull");
+    Expect(PullStep(ahead, {0, 190, 0}, {100, 100, 0}, 0.1f) == 0.0f, "target 45 deg off: no pull");
+    Expect(PullStep(ahead, {0, 0, 0}, {200, 0, 0}, 0.1f) == 0.0f, "standing still: no pull");
+    Expect(Near(ApproachYaw(179.0f, -179.0f, 0.5f), 179.5f), "turns the short way across 180");
+    Expect(Near(ApproachYaw(10.0f, 10.2f, 0.5f), 10.2f), "stops at the aim point, no overshoot");
+    {
+        float p, y;
+        AnglesOf(Forward(-12.5f, 133.0f), &p, &y);
+        Expect(Near(p, -12.5f, 1e-3f) && Near(y, 133.0f, 1e-3f), "AnglesOf undoes Forward");
+        int n = 0;
+        double k = PullRatio(dir + "/strafe_hl2_barrel_60fps.csv", &n);
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "HL2's recorded pull is %.3f x PullStep over %d frames", k, n);
+        Expect(n > 500 && k > 0.95 && k < 1.05, msg);
     }
 
     std::printf(g_failures ? "\n%d FAILED\n" : "\nALL TESTS PASS\n", g_failures);

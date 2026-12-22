@@ -3,7 +3,7 @@
 A small plugin that makes Black Mesa's controller camera and aim assist behave like
 **Half-Life 2 (20th Anniversary Update) with Aim Assist set to "Enhanced"**, played with Steam Input.
 
-> Status: **v0.2 (in testing)**. Camera fix, plus HL2's slowdown near enemies in place of Black Mesa's view pull.
+> Status: **v0.4**, measured in game. Camera fix, HL2's slowdown and strafe pull in place of Black Mesa's view pull, and HL2's bullet bending.
 
 ## Why
 
@@ -24,11 +24,27 @@ camera gets faster as the frame rate drops. No console setting can fix that. See
 | Version | Change |
 |---|---|
 | v0.1 | Steam Input camera applies once per frame, so look sensitivity **1.6** matches HL2 at any frame rate. |
-| v0.2 | Black Mesa's view pull ("magnetism") is removed. Instead the camera slows down near an enemy using HL2 Enhanced's rules: its target radius (48 units around the enemy's body), its 0.1 s target updates and its slowdown formula. Not yet measured in game. |
-| v0.3 (planned) | Add HL2 Enhanced's gentle, strafe-only, left/right pull. |
+| v0.2 | Black Mesa's view pull ("magnetism") is removed. Instead the camera slows down near an enemy using HL2 Enhanced's rules: its target radius (48 units around the enemy's body), its 0.1 s target updates and its slowdown formula. Measured in both games: turn speed near an enemy and at full stick matches. |
+| v0.3 | HL2 Enhanced's gentle left/right pull: while you strafe past an enemy, the view turns toward it by up to 18° per second. Nothing happens while standing still. Measured in both games: the strength matches. |
+| v0.4 | HL2's bullet bending: a near miss (within 48 units of the enemy's middle, less with the .357) is turned 90% of the way toward the enemy. Shots aimed straight at an enemy aren't touched. Black Mesa contains this code, but its guns don't use it. Applies to the pistol, .357, MP5 and shotgun. Checked in normal play with the pistol, .357 and MP5; the shotgun uses the same code but hasn't been checked. |
 
 It doesn't change any game files. The plugin finds the code it needs in memory when the game starts. If a
 Black Mesa update changes that code, it prints a warning in the console and leaves the game stock.
+
+### Different from HL2 on purpose
+
+- **Hard difficulty keeps aim assist.** HL2 turns aim assist off completely on Hard. This mod leaves it on at every
+  difficulty. To play without it, turn off Black Mesa's aim assist (`sk_autoaim_enabled 0`).
+- **The slowdown always acts like HL2 at 60 fps.** In HL2 the slowdown depends on frame rate: turns faster than
+  3.5° per frame aren't slowed, which is 210°/s at 60 fps but over 500°/s at 144 fps. This mod uses the 60 fps
+  behavior (HL2 on a Steam Deck) whatever frame rate Black Mesa runs at.
+
+### Known small differences
+
+- **Very close enemies.** Black Mesa stops looking for a target 7.2° from the crosshair; HL2 stops at 8.1°. This only
+  matters closer than about 380 units (7 m), where HL2 helps slightly further from the enemy.
+- **Recoil during long bursts.** When deciding whether you're aiming straight at an enemy, Black Mesa's code ignores
+  the recoil its own guns add. HL2 has no separate recoil value, so a long burst can be corrected a little differently.
 
 **Single player only.** Don't use it on multiplayer servers.
 
