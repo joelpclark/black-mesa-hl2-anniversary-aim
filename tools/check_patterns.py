@@ -149,5 +149,24 @@ for what, head, tail in (('weapon', b'\xcc\xd9\x05', b'\xc3\xcc'),
     hits = [hex(stext_va + m.start()) for a in limits for m in re.finditer(re.escape(head + a + tail), stext)]
     print('10. angle limit in the %s:' % what, hits); ok &= len(hits) == 1
 
+# --- v0.6: the engine's ServerCommand, slot 36 of IVEngineServer (mirrors src/user_config.cpp)
+eng = open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), '..', '..', 'bin', 'engine.dll'), 'rb').read()
+pe = struct.unpack_from('<I', eng, 0x3c)[0]
+ebase = struct.unpack_from('<I', eng, pe + 52)[0]
+esecs = [struct.unpack_from('<IIII', eng, pe + 24 + struct.unpack_from('<H', eng, pe + 20)[0] + i * 40 + 8)
+         for i in range(struct.unpack_from('<H', eng, pe + 6)[0])]
+eva = lambda p: next((ebase + v + p - r for _, v, rs, r in esecs if r <= p < r + rs), None)
+efile = lambda a: next((a - ebase - v + r for _, v, rs, r in esecs if v <= a - ebase < v + rs), None)
+found36 = []
+for name in (b'.?AVCVEngineServer@@\0', b'.?AVCVEngineServer22@@\0'):
+    td = eva(eng.find(name) - 8)
+    for m in re.finditer(re.escape(struct.pack('<I', td)), eng):
+        loc = m.start() - 12
+        if loc % 4 or eng[loc:loc + 8] != b'\0' * 8 or not eva(loc): continue
+        for q in re.finditer(re.escape(struct.pack('<I', eva(loc))), eng):
+            f = efile(struct.unpack_from('<I', eng, q.start() + 4 + 36 * 4)[0])
+            found36.append(f is not None and eng[f:f + 10] == bytes.fromhex('558bec568b750885f675'))
+print('11. engine command function in slot 36:', found36); ok &= len(found36) == 2 and all(found36)
+
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

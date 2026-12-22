@@ -618,3 +618,12 @@ and 14 MP5 shots, all following the rule. One blast is one call to the firing fu
 - Angle limit: two more targets past 7.2 deg (7.6 and 7.7) with the slowdown on. Both v0.5 runs together: 5 of 97 target updates
   above 7.23 deg (one of them the 9.8 deg outlier), against 0 of 219 in v0.4.
 - Too few frames of strafing without steering to measure the pull here.
+
+### Zoom and the crossbow (2026-12-22, from code, not measured)
+
+- Bending: HL2's .357 asks for its shot direction with scale 1.0 (`fld1`, 0x1040e600) and its crossbow with scale 0 (`fldz`,
+  0x10413100), both through player slot 414. So HL2 doesn't bend crossbow bolts. Black Mesa's crossbow (0x10486250,
+  0x104864e0) launches its bolt without the firing function the plugin redirects, so its bolts aren't bent either.
+- Turn speed: Black Mesa's Camera action (0x10169fa0) has no zoom or iron-sight factor; its Joystick Camera action
+  (0x1016a1d0) uses `sensitivity_IronSightMultiplier`. HL2 multiplies by its FOV sensitivity adjust. The plugin doesn't
+  add that yet, so zoomed turning is faster than HL2's.

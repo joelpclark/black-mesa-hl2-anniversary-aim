@@ -47,9 +47,32 @@ Black Mesa update changes that code, it prints a warning in the console and leav
 
 **Single player only.** Don't use it on multiplayer servers.
 
+## Steam Machine / SteamOS (alpha, rough notes)
+
+Nothing here has been tried on SteamOS yet.
+
+1. **Force Proton.** Black Mesa has its own Linux version, and this mod can't load in it. In Steam: Black Mesa > Properties >
+   Compatibility > "Force the use of a specific Steam Play compatibility tool" > the newest Proton. Steam then downloads the
+   Windows version. If it asks how to launch the game, pick the normal option.
+2. Switch to Desktop Mode. In Steam: Black Mesa > Manage > Browse local files. That's the `Black Mesa` folder.
+3. Download `hl2aim.zip` from the newest entry under
+   [Releases](https://github.com/joelpclark/black-mesa-hl2-anniversary-aim/releases) and unpack it into that folder, so its `bms` folder merges
+   with the game's. If you're updating and it asks about files with the same name, replace them. You should end up with:
+   - `bms/addons/hl2aim.dll`
+   - `bms/addons/hl2aim.vdf`
+   - `bms/cfg/hl2aim.cfg` (turns on HL2's weapon cross; delete it if you don't want that)
+4. Pick the controller layout: right stick on the **Camera** action, **Joystick Mouse**, sensitivity **606**, **Wide** curve.
+5. Start the game, load a level and turn the camera.
+6. The mod writes `bms/addons/hl2aim.log` every time the game starts. No log means the mod didn't load: check step 1.
+
+Known gap: zooming in (crossbow scope, .357 iron sights) doesn't lower the turn speed yet. In HL2 it does.
+
+The log holds the mod's own messages, the date and time, and the Proton version. It has no names or folder paths.
+
 ## Install
 
-1. Copy `hl2aim.dll` and `hl2aim.vdf` into `Black Mesa\bms\addons\` (create the `addons` folder if needed).
+1. Unpack `hl2aim.zip` into the `Black Mesa` folder, or copy `hl2aim.dll` and `hl2aim.vdf` into `Black Mesa\bms\addons\`
+   (create the `addons` folder if needed).
 2. In Steam Input, set Black Mesa's right stick to the **Camera** action (Joystick Mouse, Wide, sensitivity 606).
 3. Leave Black Mesa's gyro look sensitivity at its default (0.85). That now matches HL2; changing it still makes the
    camera faster or slower. **If you set it to 1.6 for an older version, set it back:**
@@ -59,7 +82,7 @@ Black Mesa update changes that code, it prints a warning in the console and leav
    `[HL2 Aim] Aim assist: Black Mesa's view pull removed`, plus one line each for bullet bending and the aim limit. Once you're in a level and turn the camera,
    it also shows `[HL2 Aim] Aim assist: HL2 Enhanced slowdown active`.
 
-Uninstall by deleting the two files.
+Uninstall by deleting the `hl2aim` files. If you used `hl2aim.cfg`, the weapon cross stays on; `hud_fastswitch 1` turns it off.
 
 ## Build
 
@@ -69,12 +92,18 @@ Requires Visual Studio 2022 Build Tools with the C++ workload (Black Mesa is 32-
 build.cmd
 ```
 
-Output: `build\hl2aim.dll`, plus a ready-to-copy `build\package\bms\addons`.
+Output: `build\hl2aim.dll`, and `build\hl2aim.zip` ready to unpack into the `Black Mesa` folder.
 
 Offline tests of HL2's aim-assist rules (including a check against HL2's own target flag, recorded live):
 
 ```
 tests\run_tests.cmd
+```
+
+Load the built plugin outside the game and check its log:
+
+```
+tests\run_load_test.cmd
 ```
 
 To check that the plugin's code search matches a Black Mesa install without launching the game:

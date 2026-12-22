@@ -9,6 +9,7 @@
 #include "bullet_bend.h"
 #include "camera_fix.h"
 #include "log.h"
+#include "user_config.h"
 #include "version.h"
 
 #include <windows.h>
@@ -16,7 +17,7 @@
 
 namespace {
 
-using CreateInterfaceFn = void*(__cdecl*)(const char* name, int* returnCode);
+using hl2aim::CreateInterfaceFn;
 enum PluginResult { PLUGIN_CONTINUE = 0, PLUGIN_OVERRIDE, PLUGIN_STOP };
 
 struct edict_t;
@@ -38,9 +39,11 @@ void RemoveAll() {
 
 class Plugin {
 public:
-    virtual bool Load(CreateInterfaceFn /*interfaceFactory*/, CreateInterfaceFn /*gameServerFactory*/) {
+    virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn /*gameServerFactory*/) {
         hl2aim::LogInit();
         hl2aim::Log("%s v%s loading.", HL2AIM_NAME, HL2AIM_VERSION);
+        hl2aim::LogSystem();
+        hl2aim::UserConfigInit(interfaceFactory);
         TryInstall();  // client.dll may not be loaded yet; LevelInit retries
         return true;
     }
@@ -48,7 +51,14 @@ public:
     virtual void Pause() { RemoveAll(); }
     virtual void UnPause() { TryInstall(); }
     virtual const char* GetPluginDescription() { return HL2AIM_NAME " v" HL2AIM_VERSION; }
-    virtual void LevelInit(const char* /*mapName*/) { TryInstall(); }
+    virtual void LevelInit(const char* /*mapName*/) {
+        TryInstall();
+        if (!m_levelSeen) {
+            for (const char* name : {"engine.dll", "client.dll", "server.dll"}) hl2aim::LogModule(name);
+            m_levelSeen = true;
+        }
+        hl2aim::UserConfigRunOnce();
+    }
     virtual void ServerActivate(edict_t* /*edicts*/, int /*edictCount*/, int /*clientMax*/) {}
     virtual void GameFrame(bool /*simulating*/) {}
     virtual void LevelShutdown() {}
@@ -69,6 +79,9 @@ public:
                                           const char* /*cvarName*/, const char* /*cvarValue*/) {}
     virtual void OnEdictAllocated(edict_t* /*edict*/) {}
     virtual void OnEdictFreed(const edict_t* /*edict*/) {}
+
+private:
+    bool m_levelSeen = false;
 };
 
 Plugin g_plugin;
