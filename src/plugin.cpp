@@ -4,6 +4,7 @@
 // vtable matches IServerPluginCallbacks (version 3, as in Source SDK 2013). Every method must keep the
 // exact parameter list, because __thiscall callees pop their own arguments.
 
+#include "aim_assist.h"
 #include "camera_fix.h"
 #include "log.h"
 #include "version.h"
@@ -21,6 +22,12 @@ class CCommand;
 
 void TryInstall() {
     if (!hl2aim::CameraFixInstalled()) hl2aim::CameraFixInstall();
+    if (!hl2aim::MagnetismRemoved()) hl2aim::MagnetismRemoveInstall();
+}
+
+void RemoveAll() {
+    hl2aim::MagnetismRestore();
+    hl2aim::CameraFixRemove();
 }
 
 class Plugin {
@@ -31,8 +38,8 @@ public:
         TryInstall();  // client.dll may not be loaded yet; LevelInit retries
         return true;
     }
-    virtual void Unload() { hl2aim::CameraFixRemove(); }
-    virtual void Pause() { hl2aim::CameraFixRemove(); }
+    virtual void Unload() { RemoveAll(); }
+    virtual void Pause() { RemoveAll(); }
     virtual void UnPause() { TryInstall(); }
     virtual const char* GetPluginDescription() { return HL2AIM_NAME " v" HL2AIM_VERSION; }
     virtual void LevelInit(const char* /*mapName*/) { TryInstall(); }

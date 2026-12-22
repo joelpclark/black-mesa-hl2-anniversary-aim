@@ -1,5 +1,6 @@
 #include "camera_fix.h"
 
+#include "aim_assist.h"
 #include "log.h"
 #include "scan.h"
 
@@ -38,7 +39,18 @@ void __fastcall CameraHook(void* self, void* edx, float frametime, float* viewan
         return;  // this frame's Steam delta has already been applied
     }
     g_lastFrame = frame;
+    if (!viewangles) {
+        g_original(self, edx, frametime, viewangles, cmd);
+        return;
+    }
+    float before[3] = {viewangles[0], viewangles[1], viewangles[2]};
     g_original(self, edx, frametime, viewangles, cmd);
+    uint8_t* globals = *g_globalsPtr;
+    if (globals) {
+        float realtime = *reinterpret_cast<float*>(globals + 0x00);  // CGlobalVarsBase::realtime
+        float curtime = *reinterpret_cast<float*>(globals + 0x0C);   // CGlobalVarsBase::curtime
+        SlowdownApply(before, viewangles, realtime, curtime);
+    }
 }
 
 bool WriteRel32(uint8_t* callSite, int32_t rel) {
@@ -108,6 +120,7 @@ bool CameraFixInstall() {
         return false;
     }
     g_lastFrame = -1;
+    SlowdownReset();
     g_installed = true;
     Log("Camera fix active: Steam Input camera now applies once per frame (client+0x%X).",
         static_cast<unsigned>(fn - client.base));
