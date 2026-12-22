@@ -254,6 +254,141 @@ The dead zone (no movement below about a third of the stick) and up/down also ma
 Recordings: `measurements/spin_bm_plugin_uncapped.csv`, `spin_bm_plugin_60fps.csv`. Single 15–22° jumps during
 spins are hitch frames (one long frame's movement applied once), not errors.
 
+## v0.2 groundwork: slowdown inputs and the target gate (2026-12-21)
+
+### HL2 slowdown, exact (`hl2_complete` client 0x10169f50, disassembled)
+Called per axis per camera call with `in = |Steam delta × sc_mouse_sensitivity|` (10 × that axis's view change in
+degrees). Returns 1 unless all hold: `sc_autoaim_mode > 0`, `sc_autoaimdampen > 0`, local player exists,
+**player+0x149e (`m_HL2Local.m_bAutoAimTarget`) set**, and `in < T`, where
+`T = sc_autoaimdampenrange (35) × scale × sc_sensitivity_scale (1)` and `scale = sc_autoaim_scale` if
+`sk_allow_autoaim` and mode are nonzero, else 1. Then
+`d = RemapValClamped(|targetOrigin − playerOrigin|², 0, 9,000,000, 0, 1) × sc_autoaimdampen_distance_factor`
+(0 if `m_hAutoAimTarget` (+0x148c) doesn't resolve; origins via vfunc 0x24),
+`factor = min(1, sc_autoaimdampen ^ (scale + sc_autoaimdampen_speed_factor × in/T + d))`.
+
+### Networked aim-assist fields (RecvProp offsets)
+| | HL2 client | BM client | BM server |
+|---|---|---|---|
+| `m_fOnTarget` (byte) | +0x1060 | +0x1250 | +0xaf4 |
+| `m_hAutoAimTarget` | +0x148c | +0x1704 | +0x1530 |
+| `m_vecAutoAimPoint` | +0x1490 | +0x1708 | +0x1534 |
+| `m_bAutoAimTarget` (byte) | +0x149e | +0x1714 | +0x1540 |
+
+Local player: HL2 `[client+0x4a3a70]`; BM entity 1 of the list at `[client+0x553d08]` (13-bit handle index,
+16-byte entries). Black Mesa's magnetism (0x10264460, single call at 0x1026444b) runs only while
+`m_hAutoAimTarget` resolves **and** `m_fOnTarget` is clear. In HL2, `m_vecAutoAimPoint` is the crosshair's
+hit position when the crosshair is directly on the target (natural hit), else the target's `BodyTarget`.
+
+### HL2's target gate, exact (`hl2_complete\bin\server.dll`, disassembled; matches Source SDK 2013 `player.cpp`)
+`CHL2_Player` weapon-posture update (0x102e8880, vtable slot 0x730 of `CHL2_Player` at 0x1055b968) runs
+`GetAutoaimVector` **every 0.1 s** (`curtime − next > −0.001`, `next = curtime + 0.1`; field +0x1278) with
+`m_fScale = 1.0`, `m_fMaxDist = autoaim_max_dist` (2160), and writes `m_HL2Local` (+0x10e0):
+`m_hAutoAimTarget` (+0x10fc), `m_vecAutoAimPoint` (+0x1100), `m_bAutoAimTarget` (+0x110e) =
+`assisting || onTargetNatural`. `m_bStickyAutoAim` (+0x110d) is never written and `autoaim_unlock_target` is never
+read: **there is no hold/sticky rule**.
+
+`CBasePlayer::GetAutoaimVector` (0x102004b0): `scale ×= GetAutoAimScale()` (gamerules 0x1024adb0: 1 if
+`sk_allow_autoaim` is 0, else `sc_autoaim_scale` (default 1.0) when `sc_controller_mode` is on);
+`maxDist ×= scale^0.5`; source = `Weapon_ShootPosition()`.
+
+`AutoaimDeflection` (0x101fbd00), in order:
+1. **Natural hit:** trace the crosshair ray (MASK_SHOT 0x46004003). If it hits an entity that takes damage, has
+   health > 0, isn't across a water boundary, `ShouldAttractAutoAim` (vfunc 0xdc), and (if an NPC and mode > 0)
+   the player's default relationship to its class is hate: target = it, point = hit position, flag set.
+2. **Search** the aim-target list (`FL_AIMTARGET` 0x10000). Skip: not `ShouldAttractAutoAim`, self, dead NPC,
+   gamerules `ShouldAutoAim` false, water boundary, non-hostile NPC, `Length2D(centre − src) > maxDist`, behind
+   (dot < 0), and unless `FL_FLY`: `dot < weapon GetMaxAutoAimDeflection()` (0.99, ~8.1° from the crosshair),
+   with an exception when pitch is 30–90° (looking down) in mode 2.
+3. **Score** (0x10200300): `R = GetAutoAimRadius() × scale × weapon WeaponAutoAimScale()`. `d` = distance from
+   `GetAutoAimCenter()` to the nearest point on the crosshair ray (8192 long). If `d ≤ R`, score = `1 − d²/R²`;
+   best score wins, after a line-of-sight trace to `WorldSpaceCenter`. Point = `BodyTarget(src)`.
+
+| Value | HL2 |
+|---|---|
+| `GetAutoAimRadius` default (all NPCs incl. Combine, metrocops, barnacles, manhacks) | **48** in mode 2 (Enhanced), else 24 |
+| Breakable/physics props | 24 |
+| Antlion | 36 |
+| `WeaponAutoAimScale` | 1.0 (357: 0.6) |
+| `GetMaxAutoAimDeflection` | 0.99 |
+| `GetAutoAimCenter` | entities: `WorldSpaceCenter()`; NPCs: `BodyTarget(vec3_origin, false)` |
+
+Explosive barrels are aim targets **only in mode 2**: `CBreakableProp` spawn (0x10226d2e) adds `FL_AIMTARGET` when
+gamerules mode == 2 and the prop has interaction 6 or 10 (break-explode / ignite at half health).
+`sc_autoaim_mode` (server default "2", FCVAR_REPLICATED|ARCHIVE) is the mode.
+
+### Target gate, measured (`tools/aimgate.py`, slow left/right sweeps)
+3D fit of the recordings (crosshair ray from the eye, 64 above the player's origin, to a point at height `h`
+above the barrel's origin; flag predicted from a sample 0.05 s earlier):
+
+| Game, barrel recordings | Best-fit radius | Centre height | Agreement |
+|---|---|---|---|
+| HL2, near (171) + far (445) | **23–25.5** | 20–24 | 97% |
+| BM, near (184) + far (387) | 15–18 | 28–36 | 97% |
+
+HL2 matches the code's 24 exactly; the rest is the 0.1 s update. (Speed-corrected *horizontal* offsets of 12–15
+units, noted earlier, ignored the vertical miss and were the wrong measure.) Black Mesa's barrel zone is about
+two-thirds of HL2's.
+
+Black Mesa, soldier (walking away, 644–1106 units): target/`m_bAutoAimTarget` present out to ~80 units horizontal
+(20 crossings, 74–126); `m_fOnTarget` set only near the body (~6 on / ~30 off, raw). In BM barrels set target ⇔
+`m_bAutoAimTarget` ⇔ `m_fOnTarget` together, so BM magnetism never acts on barrels. BM's `m_bAutoAimTarget` covers a
+far wider zone than HL2's on enemies, so it can't serve as HL2's slowdown gate. Recordings:
+`measurements/aimgate_*.csv`.
+
+While BM has a target and `m_fOnTarget` is clear, its `m_vecAutoAimPoint` sits on the target's body: the angle to it
+minus the horizontal angle to the soldier's origin is 0.01° median (0.00–0.16° for 80% of 846 samples). So it can
+stand in for HL2's `GetAutoAimCenter` when the plugin applies HL2's 48-unit gate.
+
+**v0.2 scope (user, 2026-12-21):** enemies get HL2's exact gate; barrels keep BM's own smaller zone (slowdown
+starts late on barrels, which the user accepts).
+
+### Black Mesa client pieces used by v0.2 (verified on disk, 2026-12-21)
+- **Magnetism** 0x10264460: the only function that pushes all three `sk_autoaim_magnetism<1-3>` names (ConVarRefs);
+  `__thiscall(player)`, no stack arguments, plain `ret`; one call, at 0x1026444b (end of a player think function).
+  The skill index comes from the `skill` cvar. It ends with `engine->SetViewAngles` (IVEngineClient slot 0x50).
+- **Camera function** 0x10169fa0 (unchanged from v0.1): `viewangles[1] -= dx·yaw·interval_per_tick`,
+  `viewangles[0] += dy·pitch·interval_per_tick`, then clamps pitch to `cl_pitchdown`/`-cl_pitchup`. It only edits
+  the passed angles, so the wrapper scales each axis's change after it runs.
+- **Entity list**: `VClientEntityList003` object at 0x105c667c (inside `CClientEntityList` at 0x105a6668, +0x20014),
+  vtable 0x104421e8: slot 3 `GetClientEntity(int)`, slot 4 `GetClientEntityFromHandle(handle)` (13-bit index).
+- **Class and netvars**: `IClientNetworkable` at entity+8, slot 2 `GetClientClass` (e.g. 0x10290a60 returns
+  `CWeapon_357`'s ClientClass 0x1055f7a8). ClientClass, RecvTable and the 0x3C-byte RecvProp match Source SDK
+  2013 (constructors 0x10124ce0, 0x10124a50). Network names: player `CBlackMesaPlayer`, .357 `CWeapon_357`,
+  props contain `Prop`.
+- **Black Mesa's server aim-assist cvars** (bms server.dll defaults): `sk_autoaim_scale1/2/3` = 5 / 3 / **0**,
+  `sk_autoaim_magnetism1/2/3` = 5 / 3 / 0, `sk_autoaim_consideration_cone1/2/3` = 0.25 / 0.5 / 0.75,
+  `autoaim_max_dist` 2160, `autoaim_max_deflect` 0.99, `sk_autoaim_mode` 1.
+
+### v0.2 implementation (src/aim_assist.cpp, src/hl2_rules.h)
+1. The magnetism call is redirected to an empty function (restored on unload).
+2. In the camera wrapper, every 0.1 s of client `curtime` (HL2's server timing), the flag is set if Black Mesa
+   networks a candidate (`m_hAutoAimTarget` resolves) **and** either `m_fOnTarget` is set (stands in for HL2's
+   natural hit) or HL2's `WithinGate` holds for the candidate's `m_vecAutoAimPoint`: 2D distance ≤ 2160, in front,
+   `dot ≥ 0.99` unless pitch is 30–90°, and distance from the crosshair ray ≤ 48 (24 for classes named `*Prop*`;
+   ×0.6 with the .357). Eye = `m_vecOrigin + m_vecViewOffset`.
+3. While the flag holds, each axis's change this frame is scaled by HL2's `SlowdownFactor`, with
+   `in = 10 × |change in degrees| × (1/60 ÷ frame time)` and the live squared distance between the origins.
+
+Offline checks: `tests/run_tests.cmd` (formula values; `WithinGate` with radius 24 reproduces HL2's recorded
+barrel flag in 97.1% / 96.8% of samples, better than radius 12 or 48) and `tools/check_patterns.py` (all
+searches land on the call sites above). Dry run on the BM soldier recording: Black Mesa's target was present in
+37% of samples; HL2's gate would have been on in 16%.
+
+### v0.2 open questions
+1. **Frame-rate normalisation.** HL2's threshold (`in < 35`) and speed term use one camera call's movement, so
+   in HL2 itself they depend on frame rate. v0.2 scales movement to a 60 fps frame (HL2 on Steam Deck). Raw
+   per-frame values would make the threshold 515°/s instead of 210°/s at 147 fps.
+2. **HL2's two camera calls per frame.** Measured turn rate shows HL2 applies each frame's Steam movement once,
+   but not which of its two calls (frame or tick) carries it, nor whether it is split. A split would change the
+   threshold. Check: record HL2 sweeps across an enemy and compare turn rate inside/outside the flag.
+3. **Hard difficulty.** Black Mesa's `sk_autoaim_scale3` is 0, so on Hard its server probably networks no
+   candidate and v0.2 would never slow down. HL2's aim assist doesn't depend on difficulty.
+4. **Target centre.** v0.2 uses Black Mesa's `BodyTarget` (`m_vecAutoAimPoint`); HL2 uses its own
+   `BodyTarget(vec3_origin)`. Heights may differ by NPC.
+5. **One candidate.** HL2 scores every hostile target and takes the best; v0.2 tests only the one Black Mesa
+   picked. With several enemies near the crosshair they can differ.
+6. **Flying NPCs.** HL2 skips the 8° deflection limit for `FL_FLY` targets; v0.2 can't see that flag.
+
 ### Black Mesa Joystick Camera, measured (2026-12-21)
 
 Steam layout: right stick → Joystick Camera, Wide, `in_joy_look_yaw_sensitivity 0.588`, `cl_yawspeed 210`
