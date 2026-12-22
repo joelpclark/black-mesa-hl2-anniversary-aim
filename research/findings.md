@@ -314,7 +314,16 @@ read: **there is no hold/sticky rule**.
 
 Explosive barrels are aim targets **only in mode 2**: `CBreakableProp` spawn (0x10226d2e) adds `FL_AIMTARGET` when
 gamerules mode == 2 and the prop has interaction 6 or 10 (break-explode / ignite at half health).
-`sc_autoaim_mode` (server default "2", FCVAR_REPLICATED|ARCHIVE) is the mode.
+`sc_autoaim_mode` (server default "2", FCVAR_REPLICATED|ARCHIVE) is the mode while `sc_controller_mode` is on;
+otherwise the joystick or mouse mode applies (`m_autoaim_mode`, 0 in this install).
+
+**The barrel mark is set once, at spawn.** `CPhysicsProp::ShouldAttractAutoAim` (0x1005da90) returns the
+`FL_AIMTARGET` bit, so without it even a direct hit doesn't flag a prop. Seen live 2026-12-21: with every setting
+correct, all three nearby barrels (20 health) had no mark, including one HL2 had targeted earlier that day, and an
+80 s sweep was never flagged. Likely cause (not proven): `sc_controller_mode` was off when that level loaded.
+
+**Hard disables aim assist in HL2.** `CBasePlayer::ShouldAutoaim` (0x10207ba0) returns false in multiplayer and
+when `IsSkillLevel(3)`; `AutoaimDeflection` and `GetAutoaimVector` then return no target.
 
 ### Target gate, measured (`tools/aimgate.py`, slow left/right sweeps)
 3D fit of the recordings (crosshair ray from the eye, 64 above the player's origin, to a point at height `h`
@@ -355,9 +364,10 @@ starts late on barrels, which the user accepts).
   `CWeapon_357`'s ClientClass 0x1055f7a8). ClientClass, RecvTable and the 0x3C-byte RecvProp match Source SDK
   2013 (constructors 0x10124ce0, 0x10124a50). Network names: player `CBlackMesaPlayer`, .357 `CWeapon_357`,
   props contain `Prop`.
-- **Black Mesa's server aim-assist cvars** (bms server.dll defaults): `sk_autoaim_scale1/2/3` = 5 / 3 / **0**,
-  `sk_autoaim_magnetism1/2/3` = 5 / 3 / 0, `sk_autoaim_consideration_cone1/2/3` = 0.25 / 0.5 / 0.75,
-  `autoaim_max_dist` 2160, `autoaim_max_deflect` 0.99, `sk_autoaim_mode` 1.
+- **Black Mesa's server aim-assist cvars**, as set by `bms\cfg\skill.cfg` (this overrides the compiled defaults,
+  where scale and magnetism are 0 on Hard), Easy / Medium / Hard: `sk_autoaim_scale` 7.5 / 5.625 / 4.21875,
+  `sk_autoaim_magnetism` 5.0 / 3.75 / 2.8125, `sk_autoaim_consideration_cone` 0.75 / 0.8496 / 0.9624.
+  Compiled: `autoaim_max_dist` 2160, `autoaim_max_deflect` 0.99.
 
 ### v0.2 implementation (src/aim_assist.cpp, src/hl2_rules.h)
 1. The magnetism call is redirected to an empty function (restored on unload).
@@ -378,16 +388,66 @@ searches land on the call sites above). Dry run on the BM soldier recording: Bla
 1. **Frame-rate normalisation.** HL2's threshold (`in < 35`) and speed term use one camera call's movement, so
    in HL2 itself they depend on frame rate. v0.2 scales movement to a 60 fps frame (HL2 on Steam Deck). Raw
    per-frame values would make the threshold 515°/s instead of 210°/s at 147 fps.
-2. **HL2's two camera calls per frame.** Measured turn rate shows HL2 applies each frame's Steam movement once,
-   but not which of its two calls (frame or tick) carries it, nor whether it is split. A split would change the
-   threshold. Check: record HL2 sweeps across an enemy and compare turn rate inside/outside the flag.
-3. **Hard difficulty.** Black Mesa's `sk_autoaim_scale3` is 0, so on Hard its server probably networks no
-   candidate and v0.2 would never slow down. HL2's aim assist doesn't depend on difficulty.
+2. **HL2's two camera calls per frame (answered 2026-12-21, see "HL2 slowdown, measured").** One call carries
+   practically the whole frame, so v0.2's threshold stands. Up to about 5% may go through the other call.
+3. **Hard difficulty (answered).** HL2 has no aim assist on Hard. Black Mesa does (`skill.cfg` scale 4.21875), so on
+   Hard v0.2 would slow the camera where HL2 wouldn't. The user plays Medium, where both games have it.
 4. **Target centre.** v0.2 uses Black Mesa's `BodyTarget` (`m_vecAutoAimPoint`); HL2 uses its own
    `BodyTarget(vec3_origin)`. Heights may differ by NPC.
-5. **One candidate.** HL2 scores every hostile target and takes the best; v0.2 tests only the one Black Mesa
-   picked. With several enemies near the crosshair they can differ.
+5. **One candidate (mostly answered 2026-12-21).** Black Mesa's server also scores every enemy and keeps the best
+   visible one (0x10363760; score 0x10363590 = 1 - miss^2/(radius x scale)^2, the formula HL2 uses). Between targets
+   with the same radius the scale doesn't change the order, so v0.2 should get the enemy HL2 would pick. Mixed radii
+   (enemy next to a barrel) can still differ. Read from code, not measured.
 6. **Flying NPCs.** HL2 skips the 8° deflection limit for `FL_FLY` targets; v0.2 can't see that flag.
+
+### HL2 slowdown, measured (`tools/slowdown.py`, 2026-12-21)
+
+Spins past a marked explosive barrel at 192 units, 60 fps, Enhanced, player standing still
+(`measurements/slowdown_hl2_barrel_60fps.csv`, 16 passes). Share of the unslowed turn speed left while flagged:
+
+| Stick | Flagged frames | Measured | One call carries the frame | Even split |
+|---|---|---|---|---|
+| 70-80% | 40 | 44% | 42% | 46% |
+| 80-90% | 25 | 51% | 48% | 45% |
+| 98-100% | 33 | 93% | 97% | 44% |
+
+- At full stick 36 of 41 flagged frames kept their full 3.5-5 deg; the other 5 dropped to 1.0-1.6 deg, matching the
+  8% of unflagged frames that fall under 3.5 deg by themselves. Nothing landed between 1.6 and 3.4 deg, which a split
+  of 85/15 or more even would fill (22% of frames at 85/15).
+- Not exact: seven slowed frames measured 1.41-1.60 deg, where the formula with one call tops out at 1.37. A 3-5% share in the
+  second call would explain most of that, but this was not traced.
+- The sample is small at full stick (8 passes), because HL2 only re-checks its target every 0.1 s.
+
+`measurements/slowdown_hl2_unflagged_60fps.csv` is the same sweep past an unmarked barrel (never flagged): unslowed
+turn speed only.
+
+### v0.2 in Black Mesa, measured (`tools/slowdown.py`, 2026-12-21)
+
+v0.2.0 (build sha1 23ea2978...), Medium, a group of soldiers 420-1010 units away, player standing still, 75-100 fps.
+Full spins: `measurements/slowdown_bm_v02_enemy.csv` (7 passes). Left/right sweeps:
+`measurements/slowdown_bm_v02_enemy_sweep.csv` (41 passes). Speed kept while the plugin's slowdown was on:
+
+| Stick | Slowed frames | Measured | HL2's formula | Recording |
+|---|---|---|---|---|
+| 40-50% | 125 | 52% | 48% | sweeps |
+| 50-60% | 382 | 47% | 46% | sweeps |
+| 60-70% | 78 | 45% | 45% | sweeps |
+| 98-100% | 23 | 94% | 97% (HL2 measured 93%) | spins |
+
+- Unslowed full-stick turn rate 248 deg/s, the same as HL2.
+- Switching: on in 100% of 833 frames where HL2's 48-unit rule said on for over 0.13 s, off in 99.9% of 1266 where it
+  said off (sweeps). This uses Black Mesa's aim point, so it does not test open question 4.
+- View pull: 45 frames with the slowdown on and both stick axes at rest, yaw change 0.0.
+- Not covered: 70-90% stick has only 35 slowed frames and too few normal ones for a verdict (the 31 at 70-80% average
+  0.88 deg per 60 fps frame, as the formula gives). Strafing, barrels and Hard were not measured.
+
+### Black Mesa's auto-aim debug view
+
+Developer post (pinned): https://steamcommunity.com/app/362890/discussions/0/6733519291681971343/
+`sk_autoaim_debug` (server, cheat flag, not archived): 1 lists tracked entities and scores, 2 draws the bounding circles,
+yellow = valid candidate, gray = not. The circle radius is the enemy's radius (24, or 48 with `sk_autoaim_mode 2`) x
+`sk_autoaim_scale<skill>`: 270 units on Medium in mode 2, against the 48 units v0.2 uses. So it shows which enemy
+Black Mesa considers, not v0.2's slowdown zone. The scale cvars are saved in config.cfg: don't change them to test.
 
 ### Black Mesa Joystick Camera, measured (2026-12-21)
 
