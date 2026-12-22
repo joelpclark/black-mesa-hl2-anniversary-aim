@@ -1,0 +1,126 @@
+// Offline tests for src/hl2_rules.h.
+//  1. SlowdownFactor against values worked out by hand from HL2's disassembled formula.
+//  2. WithinGate against HL2's own target flag, recorded live (research/measurements/aimgate_hl2_barrel_*.csv):
+//     with HL2's radius for props (24) the rule must reproduce the recorded flag.
+// Build and run: tests\run_tests.cmd
+#include "../src/hl2_rules.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace hl2aim::hl2;
+
+static int g_failures = 0;
+
+static void Expect(bool ok, const char* what) {
+    std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) ++g_failures;
+}
+
+static bool Near(float a, float b, float tol = 1e-4f) { return std::fabs(a - b) <= tol; }
+
+struct Sample {
+    double t;
+    float pitch, yaw;
+    int hasTarget;
+    float dist2d, yawOffset;
+};
+
+static std::vector<Sample> Load(const std::string& path) {
+    std::vector<Sample> out;
+    std::ifstream f(path);
+    std::string line;
+    std::getline(f, line);  // header: t,pitch,yaw,onTarget,autoAimTarget,hasTarget,targetDist2D,yawOffsetDeg,offsetAimPt
+    while (std::getline(f, line)) {
+        std::stringstream ss(line);
+        std::string c[9];
+        for (auto& s : c) std::getline(ss, s, ',');
+        Sample s;
+        s.t = std::atof(c[0].c_str());
+        s.pitch = static_cast<float>(std::atof(c[1].c_str()));
+        s.yaw = static_cast<float>(std::atof(c[2].c_str()));
+        s.hasTarget = std::atoi(c[5].c_str());
+        s.dist2d = static_cast<float>(std::atof(c[6].c_str()));
+        s.yawOffset = static_cast<float>(std::atof(c[7].c_str()));
+        out.push_back(s);
+    }
+    return out;
+}
+
+// Fraction of samples where WithinGate (evaluated `delay` seconds earlier, as the flag lags) matches HL2's flag.
+static double Agreement(const std::vector<Sample>& s, float radius, float centerHeight, double delay) {
+    // Barrel direction and distance are fixed; take them from samples that had the target.
+    double sumYaw = 0, sumDist = 0;
+    int n = 0;
+    for (const auto& x : s) {
+        if (x.hasTarget) {
+            sumYaw += x.yaw - x.yawOffset;
+            sumDist += x.dist2d;
+            ++n;
+        }
+    }
+    if (n == 0) return 0;
+    float barrelYaw = static_cast<float>(sumYaw / n), dist = static_cast<float>(sumDist / n);
+    const float eyeHeight = 64.0f;  // eye above the player's origin; barrel origin on the same floor
+    int ok = 0, total = 0;
+    size_t j = 0;
+    for (const auto& x : s) {
+        double tt = x.t - delay;
+        if (tt < s.front().t) continue;
+        while (j + 1 < s.size() && s[j + 1].t <= tt) ++j;
+        // Frame: eye at the origin, barrel centre straight along +x (yaw measured from the barrel direction).
+        Vec3 center{dist, 0.0f, centerHeight - eyeHeight};
+        bool predicted = WithinGate({0, 0, 0}, Forward(s[j].pitch, s[j].yaw - barrelYaw), s[j].pitch, center, radius);
+        ok += (predicted == (x.hasTarget != 0));
+        ++total;
+    }
+    return static_cast<double>(ok) / total;
+}
+
+int main(int argc, char** argv) {
+    std::string dir = argc > 1 ? argv[1] : "research/measurements";
+
+    // --- SlowdownFactor: min(1, 0.5 ^ (1 + 0.35*in/35 + 0.25*clamp(d^2/3000^2))) while in < 35.
+    Expect(Near(SlowdownFactor(0.0f, -1.0f), 0.5f), "no movement, no target distance: factor 0.5");
+    Expect(Near(SlowdownFactor(17.5f, 0.0f), std::pow(0.5f, 1.175f)), "half range, target at 0: 0.5^1.175");
+    Expect(Near(SlowdownFactor(10.0f, 1500.0f * 1500.0f), std::pow(0.5f, 1.0f + 0.1f + 0.0625f)),
+           "in 10, target 1500 away: 0.5^1.1625");
+    Expect(Near(SlowdownFactor(0.0f, 5000.0f * 5000.0f), std::pow(0.5f, 1.25f)), "distance term clamps at 0.25");
+    Expect(SlowdownFactor(35.0f, 0.0f) == 1.0f, "in = 35 (3.5 deg/frame): no slowdown");
+    Expect(SlowdownFactor(34.99f, 0.0f) < 0.4f, "just under the range: slowdown applies");
+
+    // --- WithinGate geometry.
+    Vec3 eye{0, 0, 0};
+    Expect(WithinGate(eye, Forward(0, 0), 0, {500, 47, 0}, 48), "47 units off the ray at 500: inside 48");
+    Expect(!WithinGate(eye, Forward(0, 0), 0, {500, 49, 0}, 48), "49 units off the ray at 500: outside");
+    Expect(!WithinGate(eye, Forward(0, 0), 0, {200, 40, 0}, 48), "inside radius but 11.3 deg off: refused (0.99)");
+    Expect(WithinGate(eye, Forward(45, 0), 45, {0, 0, -100}, 48) == false, "looking down 45, target below: off ray");
+    Expect(WithinGate(eye, Forward(45, 0), 45, {40, 30, -40}, 48), "looking down 45: wide angle allowed");
+    Expect(!WithinGate(eye, Forward(0, 0), 0, {2200, 0, 0}, 48), "beyond 2160 units: refused");
+    Expect(!WithinGate(eye, Forward(0, 0), 0, {-100, 0, 0}, 48), "behind: refused");
+
+    // --- Against HL2's recorded flag (explosive barrels, radius 24, centre ~24 above the barrel's origin).
+    for (const char* name : {"aimgate_hl2_barrel_near.csv", "aimgate_hl2_barrel_far.csv"}) {
+        auto s = Load(dir + "/" + name);
+        if (s.empty()) {
+            std::printf("FAIL  could not read %s/%s\n", dir.c_str(), name);
+            ++g_failures;
+            continue;
+        }
+        double a24 = Agreement(s, kPropRadius, 24.0f, 0.05);
+        double a12 = Agreement(s, 12.0f, 24.0f, 0.05);
+        double a48 = Agreement(s, 48.0f, 24.0f, 0.05);
+        char msg[200];
+        std::snprintf(msg, sizeof msg, "%s: radius 24 matches HL2's flag in %.1f%% of %zu samples (12: %.1f%%, 48: %.1f%%)",
+                      name, 100 * a24, s.size(), 100 * a12, 100 * a48);
+        Expect(a24 >= 0.95 && a24 > a12 && a24 > a48, msg);
+    }
+
+    std::printf(g_failures ? "\n%d FAILED\n" : "\nALL TESTS PASS\n", g_failures);
+    return g_failures ? 1 : 0;
+}

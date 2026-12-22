@@ -3,7 +3,7 @@
 A small plugin that makes Black Mesa's controller camera and aim assist behave like
 **Half-Life 2 (20th Anniversary Update) with Aim Assist set to "Enhanced"**, played with Steam Input.
 
-> Status: **v0.1 (in testing)**. Camera fix only. Aim assist changes come in later versions.
+> Status: **v0.2 (in testing)**. Camera fix, plus HL2's slowdown near enemies in place of Black Mesa's view pull.
 
 ## Why
 
@@ -24,7 +24,7 @@ camera gets faster as the frame rate drops. No console setting can fix that. See
 | Version | Change |
 |---|---|
 | v0.1 | Steam Input camera applies once per frame, so look sensitivity **1.6** matches HL2 at any frame rate. |
-| v0.2 (planned) | Replace Black Mesa's view pull with HL2's slowdown near targets. |
+| v0.2 | Black Mesa's view pull ("magnetism") is removed. Instead the camera slows down near an enemy using HL2 Enhanced's rules: its target radius (48 units around the enemy's body), its 0.1 s target updates and its slowdown formula. Not yet measured in game. |
 | v0.3 (planned) | Add HL2 Enhanced's gentle, strafe-only, left/right pull. |
 
 It doesn't change any game files. The plugin finds the code it needs in memory when the game starts. If a
@@ -38,7 +38,10 @@ Black Mesa update changes that code, it prints a warning in the console and leav
 2. In Steam Input, set Black Mesa's right stick to the **Camera** action (Joystick Mouse, Wide, sensitivity 606).
 3. In the console: `in_gyro_look_yaw_sensitivity 1.6` and `in_gyro_look_pitch_sensitivity 1.6`
    (optionally `fov_desired 75` to match HL2's field of view).
-4. Start the game. The console shows `[HL2 Aim] Camera fix active`.
+4. Keep Black Mesa's aim assist on (the slowdown follows the enemy Black Mesa's server picks).
+5. Start the game. The console shows `[HL2 Aim] Camera fix active` and
+   `[HL2 Aim] Aim assist: Black Mesa's view pull removed`. Once you're in a level and turn the camera,
+   it also shows `[HL2 Aim] Aim assist: HL2 Enhanced slowdown active`.
 
 Uninstall by deleting the two files.
 
@@ -51,6 +54,12 @@ build.cmd
 ```
 
 Output: `build\hl2aim.dll`, plus a ready-to-copy `build\package\bms\addons`.
+
+Offline tests of HL2's aim-assist rules (including a check against HL2's own target flag, recorded live):
+
+```
+tests\run_tests.cmd
+```
 
 To check that the plugin's code search matches a Black Mesa install without launching the game:
 

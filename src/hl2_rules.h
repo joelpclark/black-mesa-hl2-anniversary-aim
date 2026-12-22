@@ -1,0 +1,76 @@
+// Half-Life 2 Anniversary's aim-assist rules, as pure functions (no game access), so they can be tested
+// offline. Every constant is HL2's stock value with Aim Assist "Enhanced" (sc_autoaim_mode 2); sources are
+// the disassembled functions named below (addresses in hl2_complete\bin, see research/findings.md).
+#pragma once
+
+#include <cmath>
+
+namespace hl2aim {
+namespace hl2 {
+
+// --- Server: which target counts (CBasePlayer::AutoaimDeflection 0x101fbd00, GetAutoaimScore 0x10200300) ---
+constexpr float kGateInterval = 0.1f;        // target re-evaluated every 0.1 s (CHL2_Player 0x102e8b44)
+constexpr float kMaxDist = 2160.0f;          // autoaim_max_dist, compared with the 2D distance
+constexpr float kMaxDeflection = 0.99f;      // GetMaxAutoAimDeflection: cos of ~8.1 deg
+constexpr float kNpcRadius = 48.0f;          // CBaseEntity::GetAutoAimRadius in mode 2 (24 otherwise)
+constexpr float kPropRadius = 24.0f;         // CBreakableProp::GetAutoAimRadius
+constexpr float k357Scale = 0.6f;            // CWeapon357::WeaponAutoAimScale (all other weapons 1.0)
+
+// --- Client: the camera slowdown (hl2_complete client 0x10169f50), stock cvar values ---
+constexpr float kDampen = 0.5f;              // sc_autoaimdampen
+constexpr float kDampenRange = 35.0f;        // sc_autoaimdampenrange
+constexpr float kSpeedFactor = 0.35f;        // sc_autoaimdampen_speed_factor
+constexpr float kDistanceFactor = 0.25f;     // sc_autoaimdampen_distance_factor
+constexpr float kDistSqrRange = 9000000.0f;  // RemapValClamped(dist^2, 0, 3000^2, 0, 1)
+constexpr float kScale = 1.0f;               // sc_autoaim_scale
+constexpr float kInputPerDegree = 10.0f;     // HL2 turns 0.1 deg per unit of (Steam delta x 0.25)
+
+struct Vec3 {
+    float x, y, z;
+};
+
+inline Vec3 Sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline float Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// Source AngleVectors: pitch down is positive.
+inline Vec3 Forward(float pitchDeg, float yawDeg) {
+    const float d2r = 3.14159265358979f / 180.0f;
+    float cp = std::cos(pitchDeg * d2r), sp = std::sin(pitchDeg * d2r);
+    float cy = std::cos(yawDeg * d2r), sy = std::sin(yawDeg * d2r);
+    return {cp * cy, cp * sy, -sp};
+}
+
+// GetAutoaimScore > 0 plus AutoaimDeflection's range, behind and deflection checks, for one candidate.
+// eye: Weapon_ShootPosition; forward: from the view angles; center: GetAutoAimCenter of the target.
+inline bool WithinGate(Vec3 eye, Vec3 forward, float pitchDeg, Vec3 center, float radius) {
+    Vec3 dir = Sub(center, eye);
+    float dist2d = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+    if (dist2d > kMaxDist) return false;
+    float len = std::sqrt(Dot(dir, dir));
+    if (len < 1e-3f) return true;
+    float along = Dot(dir, forward);
+    float dot = along / len;
+    if (dot < 0.0f) return false;
+    // Wild shots are refused unless looking down 30-90 deg (the mode 2 exception).
+    if (dot < kMaxDeflection && (pitchDeg < 30.0f || pitchDeg > 90.0f)) return false;
+    float perpSqr = Dot(dir, dir) - along * along;  // squared distance from the crosshair ray
+    return perpSqr <= radius * radius;
+}
+
+// The per-axis camera factor while the target flag is set. `in` = |axis movement in HL2 input units|
+// (degrees x 10). distSqr = squared distance to the target, or a negative number if there is none.
+inline float SlowdownFactor(float in, float distSqr) {
+    float range = kDampenRange * kScale;  // x sc_sensitivity_scale (1)
+    if (in >= range) return 1.0f;
+    float distTerm = 0.0f;
+    if (distSqr >= 0.0f) {
+        float t = distSqr / kDistSqrRange;
+        distTerm = (t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t)) * kDistanceFactor;
+    }
+    float exponent = (in / range) * kSpeedFactor + kScale + distTerm;
+    float f = std::pow(kDampen, exponent);
+    return f < 1.0f ? f : 1.0f;
+}
+
+} // namespace hl2
+} // namespace hl2aim
