@@ -1,6 +1,7 @@
 #include "camera_fix.h"
 
 #include "aim_assist.h"
+#include "hl2_rules.h"
 #include "log.h"
 #include "scan.h"
 
@@ -45,21 +46,13 @@ void __fastcall CameraHook(void* self, void* edx, float frametime, float* viewan
     }
     float before[3] = {viewangles[0], viewangles[1], viewangles[2]};
     g_original(self, edx, frametime, viewangles, cmd);
+    hl2::ScaleLook(before, viewangles);
     uint8_t* globals = *g_globalsPtr;
     if (globals) {
         float realtime = *reinterpret_cast<float*>(globals + 0x00);  // CGlobalVarsBase::realtime
         float curtime = *reinterpret_cast<float*>(globals + 0x0C);   // CGlobalVarsBase::curtime
-        SlowdownApply(before, viewangles, realtime, curtime);
+        AimAssistApply(before, viewangles, realtime, curtime);
     }
-}
-
-bool WriteRel32(uint8_t* callSite, int32_t rel) {
-    DWORD old;
-    if (!VirtualProtect(callSite + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(callSite + 1, &rel, 4);
-    VirtualProtect(callSite + 1, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), callSite, 5);
-    return true;
 }
 
 } // namespace
@@ -120,9 +113,9 @@ bool CameraFixInstall() {
         return false;
     }
     g_lastFrame = -1;
-    SlowdownReset();
+    AimAssistReset();
     g_installed = true;
-    Log("Camera fix active: Steam Input camera now applies once per frame (client+0x%X).",
+    Log("Camera fix active: Steam Input camera applies once per frame at HL2's turn speed (client+0x%X).",
         static_cast<unsigned>(fn - client.base));
     return true;
 }

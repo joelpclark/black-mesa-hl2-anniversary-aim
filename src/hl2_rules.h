@@ -25,6 +25,19 @@ constexpr float kDistSqrRange = 9000000.0f;  // RemapValClamped(dist^2, 0, 3000^
 constexpr float kScale = 1.0f;               // sc_autoaim_scale
 constexpr float kInputPerDegree = 10.0f;     // HL2 turns 0.1 deg per unit of (Steam delta x 0.25)
 
+// --- Client: the strafe pull (hl2_complete client 0x10166b30), stock cvar values ---
+constexpr float kPullDegPerSec = 300.0f * 0.03f;  // 300 x sc_autoaim_magnetism, for one call
+constexpr float kPullCallsPerFrame = 2.0f;        // HL2 runs it per frame and per tick; measured 2.03 +/- 0.02
+
+// --- Client: the camera itself ---
+// HL2 turns 0.025 deg per unit of Steam camera movement. Black Mesa turns its look sensitivity x one tick
+// (1/64 s), and that setting is 0.85 by default. Scaling by this makes the default match HL2.
+constexpr float kDegPerSteamUnit = 0.025f;
+constexpr float kBmDefaultLook = 0.85f;      // in_gyro_look_yaw_sensitivity / in_gyro_look_pitch_sensitivity
+constexpr float kBmTick = 1.0f / 64.0f;
+constexpr float kLookScale = kDegPerSteamUnit / (kBmDefaultLook * kBmTick);  // 1.882
+constexpr float kPitchLimit = 89.0f;         // cl_pitchup / cl_pitchdown
+
 struct Vec3 {
     float x, y, z;
 };
@@ -38,6 +51,21 @@ inline Vec3 Forward(float pitchDeg, float yawDeg) {
     float cp = std::cos(pitchDeg * d2r), sp = std::sin(pitchDeg * d2r);
     float cy = std::cos(yawDeg * d2r), sy = std::sin(yawDeg * d2r);
     return {cp * cy, cp * sy, -sp};
+}
+
+// Scale one camera movement (pitch, yaw) to HL2's turn rate. Black Mesa has already applied its pitch limit.
+inline void ScaleLook(const float* before, float* angles) {
+    float limit = std::fabs(angles[0]) > kPitchLimit ? std::fabs(angles[0]) : kPitchLimit;
+    float pitch = before[0] + (angles[0] - before[0]) * kLookScale;
+    angles[0] = pitch > limit ? limit : (pitch < -limit ? -limit : pitch);
+    angles[1] = before[1] + (angles[1] - before[1]) * kLookScale;
+}
+
+// Distance between the crosshair ray and a point (GetAutoaimScore's miss distance).
+inline float RayMiss(Vec3 eye, Vec3 forward, Vec3 point) {
+    Vec3 dir = Sub(point, eye);
+    float along = Dot(dir, forward), sqr = Dot(dir, dir) - along * along;
+    return sqr > 0.0f ? std::sqrt(sqr) : 0.0f;
 }
 
 // GetAutoaimScore > 0 plus AutoaimDeflection's range, behind and deflection checks, for one candidate.
@@ -70,6 +98,40 @@ inline float SlowdownFactor(float in, float distSqr) {
     float exponent = (in / range) * kSpeedFactor + kScale + distTerm;
     float f = std::pow(kDampen, exponent);
     return f < 1.0f ? f : 1.0f;
+}
+
+inline float RemapClamped(float v, float a, float b, float c, float d) {
+    float t = (v - a) / (b - a);
+    return c + (d - c) * (t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t));
+}
+
+inline float WrapDegrees(float a) {
+    a = std::fmod(a + 180.0f, 360.0f);
+    return a < 0.0f ? a + 180.0f : a - 180.0f;
+}
+
+// Source VectorAngles, pitch in -90..90.
+inline void AnglesOf(Vec3 v, float* pitchDeg, float* yawDeg) {
+    const float r2d = 180.0f / 3.14159265358979f;
+    *pitchDeg = std::atan2(-v.z, std::sqrt(v.x * v.x + v.y * v.y)) * r2d;
+    *yawDeg = std::atan2(v.y, v.x) * r2d;
+}
+
+// How far (degrees) HL2 turns the view toward its target in dt seconds: full while strafing past it at 100+
+// units/s, nothing while standing still or walking straight toward it.
+inline float PullStep(Vec3 forward, Vec3 velocity, Vec3 toAim, float dt) {
+    float speed = std::sqrt(Dot(velocity, velocity)), dist = std::sqrt(Dot(toAim, toAim));
+    if (speed < 1e-3f || dist < 1e-3f || dt <= 0.0f) return 0.0f;
+    float speedF = RemapClamped(speed, 20.0f, 100.0f, 0.0f, 1.0f);
+    float strafeF = RemapClamped(std::fabs(Dot(forward, velocity)) / speed, 0.707f, 0.975f, 1.0f, 0.0f);
+    float alignF = RemapClamped(std::fabs(Dot(forward, toAim)) / dist, 0.8f, 1.0f, 0.0f, 1.0f);
+    return dt * kPullDegPerSec * kPullCallsPerFrame * kScale * speedF * strafeF * strafeF * alignF;
+}
+
+// Source ApproachAngle: turn from yaw toward target by at most step, the short way round.
+inline float ApproachYaw(float yaw, float target, float step) {
+    float left = WrapDegrees(target - yaw);
+    return yaw + (left > step ? step : (left < -step ? -step : left));
 }
 
 } // namespace hl2

@@ -96,6 +96,15 @@ its auto-aim system object, which very likely returns `sk_autoaim_mode` (the rea
 One difference: HL2 multiplies the auto-aim scale by `sc/joy/m_autoaim_scale`; Black Mesa's version skips that step
 (its range comes from `sk_autoaim_scale<skill>` elsewhere).
 
+**Correction (2026-12-21): Black Mesa's guns don't use it.** The function exists, but the Glock, MP5 and .357 attack code
+(0x10490320) fires along player slot 0x240 (0x104802b0) = eye angles + punch (+0x934) + recoil (+0x14bc). Neither that
+nor the bullet simulation (20 functions from 0x1034ee40 / 0x10350310) touches the auto-aim system or target. The only
+player weapons found calling it are the tau cannon with scale 0 (returns the plain view direction) and the tripmine.
+Hornets pick targets separately (0x10371660). The shotgun's own attack function (0x1048ce70) contains no call to it.
+HL2's guns do use it, with scale 1: `CBaseCombatWeapon`, `CHLMachineGun`, `CWeaponAR2`, `CWeapon357`, `CWeaponShotgun`.
+So a near miss in HL2 is bent 90% of the way to the target's body and in Black Mesa it isn't. From code, not measured.
+v0.4 adds it (see the end of this file).
+
 ### No slowdown
 Black Mesa has no equivalent of HL2's slowdown. No setting or code path scales look input on target.
 
@@ -455,3 +464,157 @@ Steam layout: right stick → Joystick Camera, Wide, `in_joy_look_yaw_sensitivit
 (read live). 367 full-stick windows (stick at 100%, confirmed via XInput): rate = 117.7 + 5035/fps (R² 0.52),
 about 202°/s at 60 fps and 143°/s at 200 fps. The per-tick call's time value scales with frame time, so this mode is
 frame-rate dependent too. Recording: `measurements/spin_bmjoy.csv` (columns now include `stick_x`, `stick_y`).
+
+### HL2's strafe pull, measured (`tools/strafe.py`, 2026-12-21)
+
+Function: hl2_complete client 0x10166b30, called from the Steam Input function 0x1016a390 (at 0x1016ad0e), which runs both
+per frame and per tick. For one call:
+
+    step = frametime x 300 x 0.03 x speedF x strafeF x alignF        (9 deg/s at most, yaw only)
+    speedF  = speed 20..100 units/s -> 0..1
+    strafeF = (|dot(view, move direction)| 0.707..0.975 -> 1..0) squared
+    alignF  = |dot(view, direction to aim point)| 0.8..1 -> 0..1
+
+The aim point is `m_vecAutoAimPoint` plus the target's movement since the previous call. On a direct hit that point is where
+the crosshair hits, otherwise the target's body. Not applied in vehicles.
+
+The open question was whether one or both calls count. `measurements/strafe_hl2_barrel_60fps.csv`: 60 s of strafing past
+an explosive barrel 207-328 units away at 60 fps, right stick never touched (0 of 3600 frames).
+
+| Speed (units/s) | Frames | One-call formula | Measured | Ratio |
+|---|---|---|---|---|
+| 60-100 | 22 | 6.36 deg/s | 14.49 | 2.07 |
+| 100-150 | 32 | 8.83 | 19.14 | 2.16 |
+| 150-400 | 867 | 8.91 | 18.12 | 2.02 |
+
+Result: 2.03 (+/- 0.02) times the formula, so both calls count and the pull peaks at about 18 deg/s. Single frames
+scatter because ticks and frames don't line up. The plugin applies the doubled step once per frame;
+`tests/rules_test.cpp` replays the recording through the plugin's own function: 1.009 over 1076 frames.
+
+### v0.4: bending Black Mesa's shots
+
+- Every gun shot goes through one server function, 0x1034eda0 `(shooter, position, angles, type, mode, extra)`, called
+  from 5 places: the shared gun attack 0x10490320 (twice), the shotgun 0x1048ca00, and two calls for weapons held by
+  other characters (0x10490e70, 0x1048ce80). The plugin redirects those 5 calls and only acts when the shooter is
+  `CBlackMesaPlayer` and Black Mesa's Steam Input camera code ran in the last 0.5 s (a controller is active).
+- It asks the game's own `GetAutoaimVector` (0x1022d2e0) for the shot direction, then keeps the answer only if the target
+  passes HL2's rule: 48 units (24 for props), x0.6 for the .357, 2160 units, 0.99.
+- Black Mesa's target picker 0x10363760 follows HL2's 0x101fbd00: same score, line-of-sight test, friend test,
+  flying exception and 30-90 deg look-down exception. Differences: its angle limit is 0.9921875 (7.2 deg) where
+  HL2's is 0.99 (8.1 deg), so v0.2-v0.4 all miss HL2's outer 0.9 deg on targets nearer than about 380 units; and
+  its direct-hit test leaves out Black Mesa's separate recoil (+0x14bc).
+- Not traced: whether Black Mesa's client draws the player's tracer from the server's direction or its own.
+- `tests/hooks_test.cpp` installs and removes every patch on the real client.dll and server.dll without running them.
+
+### v0.3 and v0.4 in Black Mesa, measured (`tools/strafe.py record <pid> bm`, 2026-12-21)
+
+v0.4.0 (build sha1 4078e4a4...), one enemy, 60 s at about 106 fps. `measurements/strafe_bm_v04_enemy.csv` and `..._shots.csv`.
+
+Strafe pull: 2.00 (+/- 0.01) times the one-call formula over 1583 frames, against HL2's 2.03 (+/- 0.02). At full speed 17.7 deg/s
+(HL2 18.1). Standing still near the target: 408 frames, largest turn 0.021 deg.
+
+A first analysis gave 1.90. On a direct hit the aim point is reset to the crosshair every 0.1 s, so the pull has nothing
+to do in that frame; the player's position then moves on and the recorder saw about 0.5 deg "left". HL2's recording has
+the same frames (its aim point wandered 27 units across a fixed barrel). The analysis now also looks from the old position.
+
+Shots, 22 recorded:
+
+| Crosshair | Shots | Result |
+|---|---|---|
+| On the enemy | 7 | not bent |
+| Near miss, 22-37 units from the body's middle (limit 48) | 7 | all bent, 3.1-6.2 deg |
+| No target found | 8 | not bent |
+
+Of those 8, the enemy's last known position was 8.2-12.7 deg off for 7, outside HL2's 8.1 deg limit too. For the eighth
+(t=50.10) it was 5 deg off, but the game's separate 0.1 s check lost the enemy at the same moment and found it 6 deg further on 0.5 s
+later, so it had probably moved behind something; not confirmed. No shot landed between 7.2 and 8.1 deg, where the two games
+differ. Not recorded: whether each shot did damage, bursts, props, the other guns.
+
+### v0.4 in normal play: Surface Tension (2026-12-21)
+
+Five minutes of ordinary play with soldiers, same v0.4.0 build, 60 fps, 16019 of 16034 frames, 30 different targets, 21 seen dying.
+`measurements/play_bm_v04_surface_tension.csv`, `..._shots.csv`, `..._health.csv`. "Hurt" = the watched target lost health within
+0.12 s, each loss counted for one shot; other damage sources can't be told apart.
+
+| Gun | Straight at an enemy | hurt | Near miss, bent | hurt |
+|---|---|---|---|---|
+| Glock | 33 | 24 (73%) | 40 | 33 (82%) |
+| MP5 | 42 | 22 (52%) | 45 | 20 (44%) |
+| .357 | 4 | 4 | 4 | 4 |
+
+- 291 shots, all following the rule: 89 bent, 79 straight at a target (untouched), 43 near an enemy but outside HL2's limits (untouched),
+  80 with no target. The .357 used its smaller 28.8-unit limit.
+- Bent Glock shots went from 25 units off the body's middle to 5 (medians). Bent MP5 shots went from 30 to 23, because its recoil
+  (2.3 deg at the median shot) stays in: Black Mesa's function adds recoil back after bending. HL2's formula doesn't remove view punch either.
+  MP5 shots aimed straight at an enemy suffer the same way (52% hurt), so this is the gun, not the bending.
+- Strafe pull: 1.87 (+/- 0.13) times the one-call formula over 143 usable frames, consistent with 2.
+- Seven view steps over 1 deg with the stick at rest: all in the frame the stick was let go, none near a target, most in slow
+  frames. The largest (61 deg) was a 0.42 s freeze while turning. Not the plugin's aim assist.
+- The slowdown can't be read from this recording: too few frames with a steady stick near a target (25 at 50-60%, almost none above). The
+  controlled v0.2 recordings remain the evidence for it.
+- Not covered: the shotgun, barrels.
+
+### View jumps in normal play: frame stalls, not the plugin (2026-12-21)
+
+The user felt the view jump during the Surface Tension run. Same fight, 2019 laptop (RTX 2080 Max-Q, i7-8750H), max settings, launched with
+`-disabledxvk`. Reloads and loading left out. `python tools/frametimes.py report <csv>...`
+
+| Run | Plugin | Play | Stalls >= 50 ms | >= 100 ms | View moved > 8 deg in one stalled frame |
+|---|---|---|---|---|---|
+| 4K, no cap (`play_bm_v04_surface_tension`) | yes | 4.5 min | 20.0/min | 4.4/min | 11 |
+| 4K, `+fps_max 60` (`frametimes_bm_v04_cap60`) | yes | 2.8 min | 14.8/min | 4.0/min | 1 |
+| 1080p, `+fps_max 60` (`frametimes_bm_v04_cap60_1080p`) | yes | 3.0 min | 6.0/min | 0.7/min | 2 |
+| 1080p, `+fps_max 60` (`frametimes_bm_nomod_cap60_1080p`) | **no** | 2.9 min | 8.5/min | 1.0/min | 2 |
+
+- The jumps are ordinary turning during a stalled frame: the view never turned faster than about 250 deg/s, the normal full-stick speed.
+- Stalls and jumps are as common without the plugin, so it isn't what causes them. One run each: too few stalls to rule out a small effect.
+- Resolution made the biggest difference. The cap alone went with fewer jumps, but these are small counts.
+- Many of the stalls with the plugin at 1080p sit on a 2.0 s beat (12 of 18, chance about 2). Without it the sign is weaker
+  (9 of 25). Its cause is unknown; nothing in the plugin runs every 2 s.
+
+### v0.5: HL2's turn speed built in, and HL2's angle limit
+
+- **Turn speed.** HL2 turns 0.025 deg per unit of Steam camera movement, Black Mesa 0.85 x 0.015625 = 0.01328 at its default
+  setting. The camera hook multiplies each movement by 0.025 / 0.01328 = 1.882 before the aim assist sees it. Before, players
+  had to set the game's sensitivity to 1.6. Without the plugin that setting is twice as fast at 60 fps, because stock applies the
+  movement per frame and per tick: the run without the plugin (`frametimes_bm_nomod_cap60_1080p`) reached 508 deg/s, against
+  about 250 with it. So that run says little about how stock Black Mesa feels at its default (about 270 deg/s at 60 fps).
+- The function (client 0x10169fa0) is linear, doesn't fold yaw at 180, and stops pitch at `cl_pitchup/down` (89) at the end, so
+  the hook stops pitch at 89 again after scaling.
+- **Angle limit.** Black Mesa's target search 0x10363760 asks the held weapon (vtable slot 0x4f0) for the limit. All 21 weapon classes
+  in server.dll share one function, 0x10105170, which returns 0.9921875 (7.2 deg). HL2 has the same function at 0x100fd520,
+  returning 0.99 (8.1 deg). With no weapon, the search uses the same constant itself (0x10363ab2). Those two instructions are
+  the only users of the constant, and both now read 0.99. The wider `sk_autoaim_consideration_cone` test before it doesn't
+  get in the way: 0.75 / 0.85 / 0.96 by difficulty in the config used here (0.25-0.75 are the defaults in the code). This applies to the slowdown, the pull and the bullets.
+- `tests/hooks_test.cpp` calls the game's own weapon function after the patch and gets 0.99.
+
+### v0.5 in Black Mesa, measured (2026-12-22)
+
+One minute of normal play at the default sensitivity (0.85), v0.5.0 build sha1 ae5325d8..., about 60 fps, all 3485 frames.
+`measurements/play_bm_v05_check.csv`, `..._shots.csv`, `..._health.csv`.
+
+- **Turn speed: 248 deg/s** with the stick held fully to one side for 5.7 s, the same as HL2 (247) and as v0.4 at 1.6.
+- Strafe pull: 1.98 (+/- 0.07) times the one-call formula, 82 usable frames.
+- 101 shots, all MP5, all following the rule: 28 straight at a target, 26 bent, 4 near but outside HL2's limits, 43 with no target.
+- **Angle limit:** in the first frame after each target update, v0.5 had targets at 7.7 and 7.9 deg with the slowdown on (2 of 48
+  updates). In the v0.4 recordings none of 219 was above 7.23. That fits the wider limit, but the view can move a little
+  within a frame (one v0.5 update read 9.8), so two cases aren't proof. `tests/hooks_test.cpp` is the direct check.
+
+### The shotgun, measured with v0.5 (2026-12-22)
+
+Another minute of normal play, same build. `measurements/play_bm_v05_shotgun.csv`, `..._shots.csv`, `..._health.csv`. 16 shotgun blasts
+and 14 MP5 shots, all following the rule. One blast is one call to the firing function, so all its pellets are turned together.
+
+| Shotgun blasts | Count | Watched target hurt |
+|---|---|---|
+| Straight at a target, not bent | 8 | 8 |
+| Near miss (21-44 units), bent 3.2-5.8 deg | 5 | 4 |
+| Passed 56 units away, outside the limit, not bent | 1 | 0 |
+| No target | 2 | 0 |
+
+- The fifth bent blast (t=27.27): two enemies stood close together. The server bent it toward the one nearer the aim, and the fired
+  line passes 2 units from that one's middle, but the recorder was watching the other, so its damage isn't known.
+- Turn speed again 248 deg/s (4.6 s at full stick).
+- Angle limit: two more targets past 7.2 deg (7.6 and 7.7) with the slowdown on. Both v0.5 runs together: 5 of 97 target updates
+  above 7.23 deg (one of them the 9.8 deg outlier), against 0 of 219 in v0.4.
+- Too few frames of strafing without steering to measure the pull here.

@@ -1,0 +1,2 @@
+# Recordings: data, not code. Keep them out of diffs (GitHub collapses generated files; git treats -diff as binary).
+research/measurements/*.csv -diff linguist-generated=true
