@@ -14,13 +14,13 @@ MsgFn g_msg = nullptr;
 MsgFn g_warn = nullptr;
 FILE* g_file = nullptr;
 
-void Emit(MsgFn fn, const char* level, const char* fmt, va_list args) {
+void Emit(bool console, MsgFn fn, const char* level, const char* fmt, va_list args) {
     char buf[1024];
     int n = std::snprintf(buf, sizeof(buf), "[HL2 Aim] ");
     std::vsnprintf(buf + n, sizeof(buf) - n, fmt, args);
-    if (fn) {
+    if (console && fn) {
         fn("%s\n", buf);
-    } else {
+    } else if (console) {
         OutputDebugStringA(buf);
         OutputDebugStringA("\n");
     }
@@ -84,14 +84,21 @@ void LogModule(const char* name) {
 void Log(const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
-    Emit(g_msg, "", fmt, args);
+    Emit(true, g_msg, "", fmt, args);
     va_end(args);
 }
 
 void LogWarn(const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
-    Emit(g_warn, "WARNING ", fmt, args);
+    Emit(true, g_warn, "WARNING ", fmt, args);
+    va_end(args);
+}
+
+void LogFileOnly(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    Emit(false, nullptr, "", fmt, args);
     va_end(args);
 }
 

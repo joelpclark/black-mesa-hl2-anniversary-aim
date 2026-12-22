@@ -11,6 +11,7 @@ void LogSystem();                  // date, and whether this is Windows or Proto
 void LogModule(const char* name);  // which build of a game file is running
 void Log(const char* fmt, ...);
 void LogWarn(const char* fmt, ...);
+void LogFileOnly(const char* fmt, ...);  // hl2aim.log but not the console
 
 std::string PluginFolder();  // the folder this DLL is in, with a trailing backslash; "" if unknown
 

@@ -9,6 +9,7 @@
 #include "bullet_bend.h"
 #include "camera_fix.h"
 #include "log.h"
+#include "play_log.h"
 #include "user_config.h"
 #include "version.h"
 
@@ -47,21 +48,25 @@ public:
         TryInstall();  // client.dll may not be loaded yet; LevelInit retries
         return true;
     }
-    virtual void Unload() { RemoveAll(); }
+    virtual void Unload() {
+        hl2aim::PlayLogFlush();
+        RemoveAll();
+    }
     virtual void Pause() { RemoveAll(); }
     virtual void UnPause() { TryInstall(); }
     virtual const char* GetPluginDescription() { return HL2AIM_NAME " v" HL2AIM_VERSION; }
-    virtual void LevelInit(const char* /*mapName*/) {
+    virtual void LevelInit(const char* mapName) {
         TryInstall();
         if (!m_levelSeen) {
             for (const char* name : {"engine.dll", "client.dll", "server.dll"}) hl2aim::LogModule(name);
             m_levelSeen = true;
         }
+        hl2aim::LogFileOnly("Level %s.", mapName ? mapName : "?");
         hl2aim::UserConfigRunOnce();
     }
     virtual void ServerActivate(edict_t* /*edicts*/, int /*edictCount*/, int /*clientMax*/) {}
     virtual void GameFrame(bool /*simulating*/) {}
-    virtual void LevelShutdown() {}
+    virtual void LevelShutdown() { hl2aim::PlayLogFlush(); }
     virtual void ClientActive(edict_t* /*entity*/) {}
     virtual void ClientDisconnect(edict_t* /*entity*/) {}
     virtual void ClientPutInServer(edict_t* /*entity*/, const char* /*playerName*/) {}

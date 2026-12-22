@@ -168,5 +168,11 @@ for name in (b'.?AVCVEngineServer@@\0', b'.?AVCVEngineServer22@@\0'):
             found36.append(f is not None and eng[f:f + 10] == bytes.fromhex('558bec568b750885f675'))
 print('11. engine command function in slot 36:', found36); ok &= len(found36) == 2 and all(found36)
 
+# --- v0.6 alpha 2: the networked FOV fields the zoom rule reads (mirrors src/aim_assist.cpp)
+cli = open(sys.argv[1], 'rb').read()
+names = ('m_iFOV', 'm_iFOVStart', 'm_flFOVTime', 'm_flFOVRate', 'm_iDefaultFOV')
+counts = [len(re.findall(b'\0' + n.encode() + b'\0', cli)) for n in names]
+print('12. FOV field names in client.dll:', dict(zip(names, counts))); ok &= all(counts)
+
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

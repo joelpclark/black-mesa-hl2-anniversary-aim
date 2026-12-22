@@ -28,6 +28,7 @@ camera gets faster as the frame rate drops. No console setting can fix that. See
 | v0.3 | HL2 Enhanced's gentle left/right pull: while you strafe past an enemy, the view turns toward it by up to 18° per second. Nothing happens while standing still. Measured in both games: the strength matches. |
 | v0.4 | HL2's bullet bending: a near miss (within 48 units of the enemy's middle, less with the .357) is turned 90% of the way toward the enemy. Shots aimed straight at an enemy aren't touched. Black Mesa contains this code, but its guns don't use it. Applies to the pistol, .357, MP5 and shotgun. Checked in normal play with all four. |
 | v0.5 | HL2's turn speed is built in: Black Mesa's default look sensitivity now turns as fast as HL2, with nothing to set. Targets are found up to HL2's 8.1° from the crosshair instead of 7.2°, which helps with enemies closer than about 7 m. |
+| v0.6 (alpha) | Zooming in (crossbow scope, .357 iron sights) turns slower in step with the field of view, as in HL2. Adds the weapon cross and a log file. |
 
 It doesn't change any game files. The plugin finds the code it needs in memory when the game starts. If a
 Black Mesa update changes that code, it prints a warning in the console and leaves the game stock.
@@ -49,31 +50,50 @@ Black Mesa update changes that code, it prints a warning in the console and leav
 
 ## Steam Machine / SteamOS (alpha, rough notes)
 
-Nothing here has been tried on SteamOS yet.
+Tried on a Steam Machine with Proton 11.0: every part of the mod loaded, and about half an hour of play at 1080p and
+120 fps felt right. Turn speed hasn't been measured there yet.
 
 1. **Force Proton.** Black Mesa has its own Linux version, and this mod can't load in it. In Steam: Black Mesa > Properties >
    Compatibility > "Force the use of a specific Steam Play compatibility tool" > the newest Proton. Steam then downloads the
    Windows version. If it asks how to launch the game, pick the normal option.
 2. Switch to Desktop Mode. In Steam: Black Mesa > Manage > Browse local files. That's the `Black Mesa` folder.
 3. Download `hl2aim.zip` from the newest entry under
-   [Releases](https://github.com/joelpclark/black-mesa-hl2-anniversary-aim/releases) and unpack it into that folder, so its `bms` folder merges
-   with the game's. If you're updating and it asks about files with the same name, replace them. You should end up with:
+   [Releases](https://github.com/joelpclark/black-mesa-hl2-anniversary-aim/releases) and unpack it into that folder, so its
+   `bms` folder merges with the game's. If you're updating and it asks about files with the same name, replace them. You should end up with:
    - `bms/addons/hl2aim.dll`
    - `bms/addons/hl2aim.vdf`
    - `bms/cfg/hl2aim.cfg` (turns on HL2's weapon cross; delete it if you don't want that)
-4. Pick the controller layout: right stick on the **Camera** action, **Joystick Mouse**, sensitivity **606**, **Wide** curve.
+4. Set up the controller (see [Controller layout](#controller-layout)).
 5. Start the game, load a level and turn the camera.
 6. The mod writes `bms/addons/hl2aim.log` every time the game starts. No log means the mod didn't load: check step 1.
 
-Known gap: zooming in (crossbow scope, .357 iron sights) doesn't lower the turn speed yet. In HL2 it does.
+The log holds the mod's own messages, the date and time, the Proton version, the level names and a play summary about once a
+minute: frame rate, top turn speed, zoom, and how many shots were bent. It has no personal names or folder paths.
 
-The log holds the mod's own messages, the date and time, and the Proton version. It has no names or folder paths.
+## Controller layout
+
+The layout is called **HL2 Anniversary Aim (requires mod)** and is made for the new Steam Controller. Find it under
+Black Mesa's Community Layouts, or paste this into a browser's address bar with Steam running:
+
+```
+steam://controllerconfig/362890/3861349686
+```
+
+- **Sprint:** click the left stick once to sprint until you let go of it. LB/L1 also sprints, like HL2.
+- **Quick save and load:** the touch menu on the left trackpad.
+- **Inverted players:** turn on invert for the right stick. The layout has it off.
+
+If Steam doesn't offer it for your controller, set the right stick yourself: **Camera** action, **Joystick Mouse**, sensitivity
+**606**, **Wide** curve.
+
+To turn faster or slower, leave Steam's sensitivity at 606 and change **Gyro horizontal sensitivity** and **Gyro vertical
+sensitivity** in Black Mesa's options. Black Mesa treats this stick as gyro. 0.85 matches HL2.
 
 ## Install
 
 1. Unpack `hl2aim.zip` into the `Black Mesa` folder, or copy `hl2aim.dll` and `hl2aim.vdf` into `Black Mesa\bms\addons\`
    (create the `addons` folder if needed).
-2. In Steam Input, set Black Mesa's right stick to the **Camera** action (Joystick Mouse, Wide, sensitivity 606).
+2. Set up the controller (see [Controller layout](#controller-layout)).
 3. Leave Black Mesa's gyro look sensitivity at its default (0.85). That now matches HL2; changing it still makes the
    camera faster or slower. **If you set it to 1.6 for an older version, set it back:**
    `in_gyro_look_yaw_sensitivity 0.85` and `in_gyro_look_pitch_sensitivity 0.85` in the console.

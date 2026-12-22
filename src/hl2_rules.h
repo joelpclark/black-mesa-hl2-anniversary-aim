@@ -61,6 +61,23 @@ inline void ScaleLook(const float* before, float* angles) {
     angles[1] = before[1] + (angles[1] - before[1]) * kLookScale;
 }
 
+// --- Client: zoom (hl2_complete client 0x101cb9c0) ---
+// HL2 multiplies the turn, after the slowdown, by current FOV / normal FOV, both whole degrees. HL2's normal is
+// default_fov (75), its own default. Black Mesa's players choose theirs, so the caller passes the player's own.
+inline float ZoomFactor(float fov, int normalFov) {
+    int now = static_cast<int>(fov);
+    return now > 0 && normalFov > 0 ? static_cast<float>(now) / static_cast<float>(normalFov) : 1.0f;
+}
+
+// The FOV on screen now (Black Mesa client 0x100ac3d0): 0 means normal, and a change is eased in over `rate` seconds.
+inline float CurrentFov(int fov, int startFov, float sinceChange, float rate, int normalFov) {
+    float to = static_cast<float>(fov ? fov : normalFov);
+    if (startFov <= 0 || rate <= 0.0f || sinceChange >= rate) return to;
+    float t = sinceChange > 0.0f ? sinceChange / rate : 0.0f;
+    float from = static_cast<float>(startFov);
+    return from + (to - from) * (3.0f * t * t - 2.0f * t * t * t);
+}
+
 // Distance between the crosshair ray and a point (GetAutoaimScore's miss distance).
 inline float RayMiss(Vec3 eye, Vec3 forward, Vec3 point) {
     Vec3 dir = Sub(point, eye);

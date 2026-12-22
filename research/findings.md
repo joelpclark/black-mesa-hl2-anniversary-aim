@@ -625,5 +625,13 @@ and 14 MP5 shots, all following the rule. One blast is one call to the firing fu
   0x10413100), both through player slot 414. So HL2 doesn't bend crossbow bolts. Black Mesa's crossbow (0x10486250,
   0x104864e0) launches its bolt without the firing function the plugin redirects, so its bolts aren't bent either.
 - Turn speed: Black Mesa's Camera action (0x10169fa0) has no zoom or iron-sight factor; its Joystick Camera action
-  (0x1016a1d0) uses `sensitivity_IronSightMultiplier`. HL2 multiplies by its FOV sensitivity adjust. The plugin doesn't
-  add that yet, so zoomed turning is faster than HL2's.
+  (0x1016a1d0) uses `sensitivity_IronSightMultiplier` (0.50) x 0.78.
+- HL2's factor (client 0x101cb9c0) = current FOV / `default_fov` (75) x `zoom_sensitivity_ratio` (1.0), both FOVs cut to
+  whole degrees. The Steam Input code (0x10169ea0) works out the enemy slowdown from the raw stick movement first, then
+  multiplies by this.
+- Black Mesa has the same function (0x101e75d0) with `zoom_sensitivity_ratio` 1.4, but only its mouse code uses the
+  result. It also divides by a fixed 75, so a player with a normal FOV of 90 gets a factor other than 1 unzoomed.
+- Black Mesa's crossbow scope and iron sights share one function (server 0x10492130), which sets the player's FOV
+  (0x1012e410). So `m_iFOV` covers both. The client eases into it (0x100ac3d0): `m_iFOVStart` to `m_iFOV` over
+  `m_flFOVRate` seconds from `m_flFOVTime`, 3t^2 - 2t^3; `m_iFOV` 0 means `m_iDefaultFOV`.
+- v0.6.0-alpha.2 applies HL2's rule with the player's own `m_iDefaultFOV` as the normal FOV. Not yet checked in the game.
