@@ -90,13 +90,15 @@ std::vector<uint8_t*> FindPatternAll(const Module& m, const std::vector<int>& pa
     return out;
 }
 
-bool WriteRel32(uint8_t* callSite, int32_t rel) {
+bool WriteCode32(uint8_t* at, uint32_t value) {
     DWORD old;
-    if (!VirtualProtect(callSite + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(callSite + 1, &rel, 4);
-    VirtualProtect(callSite + 1, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), callSite, 5);
+    if (!VirtualProtect(at, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
+    std::memcpy(at, &value, 4);
+    VirtualProtect(at, 4, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, 4);
     return true;
 }
+
+bool WriteRel32(uint8_t* callSite, int32_t rel) { return WriteCode32(callSite + 1, static_cast<uint32_t>(rel)); }
 
 } // namespace hl2aim

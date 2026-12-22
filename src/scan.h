@@ -40,6 +40,9 @@ uint8_t* FindPattern(uint8_t* from, size_t len, const std::vector<int>& pattern)
 // Every match of such a pattern in .text.
 std::vector<uint8_t*> FindPatternAll(const Module& m, const std::vector<int>& pattern);
 
+// Overwrite 4 bytes inside an instruction.
+bool WriteCode32(uint8_t* at, uint32_t value);
+
 // Replace the target offset of a "call rel32" instruction.
 bool WriteRel32(uint8_t* callSite, int32_t rel);
 

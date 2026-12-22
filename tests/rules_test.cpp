@@ -178,6 +178,25 @@ int main(int argc, char** argv) {
         Expect(n > 500 && k > 0.95 && k < 1.05, msg);
     }
 
+    // --- ScaleLook: Black Mesa's default setting turns like HL2 (0.025 deg per Steam unit).
+    {
+        const float bm = 0.85f / 64.0f;  // what the game turned per unit at its default
+        float before[2] = {10.0f, 179.0f}, a[2] = {10.0f + 40 * bm, 179.0f - 200 * bm};
+        ScaleLook(before, a);
+        Expect(Near(a[0], 11.0f, 1e-3f) && Near(a[1], 174.0f, 1e-3f), "default sensitivity: 0.025 deg per Steam unit, both axes");
+        float yaw[2] = {0.0f, 170.0f + 1000 * bm}, from[2] = {0.0f, 170.0f};
+        ScaleLook(from, yaw);
+        Expect(Near(yaw[1], 195.0f, 1e-2f), "a big turn past 180 isn't folded back");
+        float down[2] = {89.0f, 0.0f}, d0[2] = {86.0f, 0.0f};  // the game stopped at its limit
+        ScaleLook(d0, down);
+        float up[2] = {-85.0f, 0.0f}, u0[2] = {-80.0f, 0.0f};
+        ScaleLook(u0, up);
+        Expect(down[0] == 89.0f && up[0] == -89.0f, "looking up and down still stops at 89 deg");
+        float still[2] = {5.0f, 6.0f}, s0[2] = {5.0f, 6.0f};
+        ScaleLook(s0, still);
+        Expect(still[0] == 5.0f && still[1] == 6.0f, "stick at rest: no movement");
+    }
+
     std::printf(g_failures ? "\n%d FAILED\n" : "\nALL TESTS PASS\n", g_failures);
     return g_failures ? 1 : 0;
 }

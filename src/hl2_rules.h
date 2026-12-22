@@ -29,6 +29,15 @@ constexpr float kInputPerDegree = 10.0f;     // HL2 turns 0.1 deg per unit of (S
 constexpr float kPullDegPerSec = 300.0f * 0.03f;  // 300 x sc_autoaim_magnetism, for one call
 constexpr float kPullCallsPerFrame = 2.0f;        // HL2 runs it per frame and per tick; measured 2.03 +/- 0.02
 
+// --- Client: the camera itself ---
+// HL2 turns 0.025 deg per unit of Steam camera movement. Black Mesa turns its look sensitivity x one tick
+// (1/64 s), and that setting is 0.85 by default. Scaling by this makes the default match HL2.
+constexpr float kDegPerSteamUnit = 0.025f;
+constexpr float kBmDefaultLook = 0.85f;      // in_gyro_look_yaw_sensitivity / in_gyro_look_pitch_sensitivity
+constexpr float kBmTick = 1.0f / 64.0f;
+constexpr float kLookScale = kDegPerSteamUnit / (kBmDefaultLook * kBmTick);  // 1.882
+constexpr float kPitchLimit = 89.0f;         // cl_pitchup / cl_pitchdown
+
 struct Vec3 {
     float x, y, z;
 };
@@ -42,6 +51,14 @@ inline Vec3 Forward(float pitchDeg, float yawDeg) {
     float cp = std::cos(pitchDeg * d2r), sp = std::sin(pitchDeg * d2r);
     float cy = std::cos(yawDeg * d2r), sy = std::sin(yawDeg * d2r);
     return {cp * cy, cp * sy, -sp};
+}
+
+// Scale one camera movement (pitch, yaw) to HL2's turn rate. Black Mesa has already applied its pitch limit.
+inline void ScaleLook(const float* before, float* angles) {
+    float limit = std::fabs(angles[0]) > kPitchLimit ? std::fabs(angles[0]) : kPitchLimit;
+    float pitch = before[0] + (angles[0] - before[0]) * kLookScale;
+    angles[0] = pitch > limit ? limit : (pitch < -limit ? -limit : pitch);
+    angles[1] = before[1] + (angles[1] - before[1]) * kLookScale;
 }
 
 // Distance between the crosshair ray and a point (GetAutoaimScore's miss distance).

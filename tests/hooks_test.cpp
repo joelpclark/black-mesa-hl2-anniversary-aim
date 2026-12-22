@@ -3,6 +3,7 @@
 // Build and run: tests\run_hooks_test.cmd "<Black Mesa>\bms\bin"
 // (Not named "install" or "patch": Windows wants administrator approval to run 32-bit programs with those names.)
 #include "../src/aim_assist.h"
+#include "../src/aim_limit.h"
 #include "../src/bullet_bend.h"
 #include "../src/camera_fix.h"
 #include "../src/scan.h"
@@ -89,6 +90,27 @@ int main(int argc, char** argv) {
         reinterpret_cast<FireFn>(TargetOf(s[0]))(nullptr, zero, zero, 0, 0, 0);
         Expect(true, "a call through the plugin reaches the game's firing function and returns");
     }
+
+    // The angle limit: two 4-byte operands change, and the game's own weapon function then returns HL2's value.
+    const std::vector<uint8_t> beforeLimit = Text(server);
+    Expect(hl2aim::AimLimitInstall(), "HL2's angle limit installs");
+    std::vector<uint8_t> after = Text(server);
+    std::vector<size_t> groups;
+    for (size_t i = 0; i < after.size(); ++i) {
+        if (after[i] != beforeLimit[i] && (groups.empty() || i - groups.back() >= 4)) groups.push_back(i);
+    }
+    Expect(groups.size() == 2, "server: exactly 2 limit operands changed, nothing else");
+    using LimitFn = float(__cdecl*)();
+    bool limit = false;
+    for (uint8_t* p : hl2aim::FindPatternAll(server, {0xCC, 0xD9, 0x05, 0x100, 0x100, 0x100, 0x100, 0xC3, 0xCC})) {
+        uint32_t address;
+        std::memcpy(&address, p + 3, 4);
+        if (InThisProgram(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address))))
+            limit = reinterpret_cast<LimitFn>(p + 1)() == 0.99f;
+    }
+    Expect(limit, "the game's weapon limit function now returns HL2's 0.99");
+    hl2aim::AimLimitRestore();
+    Expect(Text(server) == beforeLimit, "removing the limit restores every byte");
 
     hl2aim::BulletBendRestore();
     hl2aim::MagnetismRestore();

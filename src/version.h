@@ -1,4 +1,4 @@
 #pragma once
 
 #define HL2AIM_NAME "HL2 Anniversary Aim for Black Mesa"
-#define HL2AIM_VERSION "0.4.0"
+#define HL2AIM_VERSION "0.5.0"

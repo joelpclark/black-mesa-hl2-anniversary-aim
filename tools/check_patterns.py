@@ -141,5 +141,13 @@ for t in tables:
 print('9. player class found:', len(tables), 'vtable; auto-aim function at slot', slots)
 ok &= len(tables) == 1 and len(slots) == 1
 
+# --- v0.5: the aim-assist angle limit (mirrors src/aim_limit.cpp)
+limits = [file_to_va(m.start()) for m in re.finditer(re.escape(struct.pack('<f', 0.9921875)), srv)]
+limits = [struct.pack('<I', a) for a in limits if a]
+for what, head, tail in (('weapon', b'\xcc\xd9\x05', b'\xc3\xcc'),
+                         ('target search', b'\xf3\x0f\x10\x05', b'\x0f\x2f\x45\xa0\x76')):
+    hits = [hex(stext_va + m.start()) for a in limits for m in re.finditer(re.escape(head + a + tail), stext)]
+    print('10. angle limit in the %s:' % what, hits); ok &= len(hits) == 1
+
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

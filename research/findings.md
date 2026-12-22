@@ -571,3 +571,19 @@ The user felt the view jump during the Surface Tension run. Same fight, 2019 lap
 - Resolution made the biggest difference. The cap alone went with fewer jumps, but these are small counts.
 - Many of the stalls with the plugin at 1080p sit on a 2.0 s beat (12 of 18, chance about 2). Without it the sign is weaker
   (9 of 25). Its cause is unknown; nothing in the plugin runs every 2 s.
+
+### v0.5: HL2's turn speed built in, and HL2's angle limit
+
+- **Turn speed.** HL2 turns 0.025 deg per unit of Steam camera movement, Black Mesa 0.85 x 0.015625 = 0.01328 at its default
+  setting. The camera hook multiplies each movement by 0.025 / 0.01328 = 1.882 before the aim assist sees it. Before, players
+  had to set the game's sensitivity to 1.6. Without the plugin that setting is twice as fast at 60 fps, because stock applies the
+  movement per frame and per tick: the run without the plugin (`frametimes_bm_nomod_cap60_1080p`) reached 508 deg/s, against
+  about 250 with it. So that run says little about how stock Black Mesa feels at its default (about 270 deg/s at 60 fps).
+- The function (client 0x10169fa0) is linear, doesn't fold yaw at 180, and stops pitch at `cl_pitchup/down` (89) at the end, so
+  the hook stops pitch at 89 again after scaling.
+- **Angle limit.** Black Mesa's target search 0x10363760 asks the held weapon (vtable slot 0x4f0) for the limit. All 21 weapon classes
+  in server.dll share one function, 0x10105170, which returns 0.9921875 (7.2 deg). HL2 has the same function at 0x100fd520,
+  returning 0.99 (8.1 deg). With no weapon, the search uses the same constant itself (0x10363ab2). Those two instructions are
+  the only users of the constant, and both now read 0.99. The earlier, wider `sk_autoaim_consideration_cone` test (0.25-0.75)
+  doesn't get in the way. This applies to the slowdown, the pull and the bullets.
+- `tests/hooks_test.cpp` calls the game's own weapon function after the patch and gets 0.99.

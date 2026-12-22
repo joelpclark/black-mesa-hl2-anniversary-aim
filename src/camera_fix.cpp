@@ -1,6 +1,7 @@
 #include "camera_fix.h"
 
 #include "aim_assist.h"
+#include "hl2_rules.h"
 #include "log.h"
 #include "scan.h"
 
@@ -45,6 +46,7 @@ void __fastcall CameraHook(void* self, void* edx, float frametime, float* viewan
     }
     float before[3] = {viewangles[0], viewangles[1], viewangles[2]};
     g_original(self, edx, frametime, viewangles, cmd);
+    hl2::ScaleLook(before, viewangles);
     uint8_t* globals = *g_globalsPtr;
     if (globals) {
         float realtime = *reinterpret_cast<float*>(globals + 0x00);  // CGlobalVarsBase::realtime
@@ -113,7 +115,7 @@ bool CameraFixInstall() {
     g_lastFrame = -1;
     AimAssistReset();
     g_installed = true;
-    Log("Camera fix active: Steam Input camera now applies once per frame (client+0x%X).",
+    Log("Camera fix active: Steam Input camera applies once per frame at HL2's turn speed (client+0x%X).",
         static_cast<unsigned>(fn - client.base));
     return true;
 }
