@@ -165,3 +165,98 @@ Consequence: no fixed look value matches HL2 at varying frame rates. With a fram
 * **Aim assist:** config can't make Black Mesa's magnetism behave like HL2's. Black Mesa's is an always-on
   yaw+pitch slerp, while HL2's is a 9°/s, yaw-only, strafe-only pull plus slowdown. Closest config approximation:
   lower `sk_autoaim_magnetism2` a lot (for a gentle pull) and narrow the cone. A true match needs code changes.
+
+## Call paths into the controller camera code (traced 2026-12-21, disassembly of installed builds)
+
+Both games use the same CInput structure. Each frame `ExtraMouseSample(frametime)` runs, and each tick
+`CreateMove(seq, input_sample_frametime)` runs. Both call one helper with their time value, which runs the Steam
+controller code with that value unchanged.
+
+| | Black Mesa `bms\bin\client.dll` | HL2 `hl2_complete\bin\client.dll` |
+|---|---|---|
+| CInput vtable | 0x104512c4 | 0x1039f674 |
+| CreateMove (slot 0xc) | 0x10166740, passes `[ebp+0xc]` | 0x10166610, passes `[ebp+0xc]` at 0x1016672a |
+| ExtraMouseSample (slot 0x10) | 0x10166d50, passes `[ebp+0x8]` | 0x10167040, passes `[ebp+0x8]` at 0x10167117 |
+| Helper (frametime, cmd) | 0x10166640 | 0x10166520 |
+| Steam controller routine | slot 0xc8, 0x1016ab60 | slot 0xdc, 0x1016a390 |
+| Camera (mouse-style) function | 0x10169fa0, called at 0x1016affd | 0x10169ea0, called at 0x1016ac26 |
+| Joystick Camera function | 0x1016a1d0, called at 0x1016afe7 | inside 0x1016a390 (`joy_*` cvars) |
+| How Steam input is read | through the engine's input system (`inputsystem.dll`, iface at 0x10705c20, slot 0xb4) | directly, `SteamInput()->GetAnalogActionData` (ISteamInput slot 0x54) |
+
+So both games run their camera code on both paths. The per-call scale is the same: HL2 `delta × 0.25 × 0.10 = 0.025°`,
+Black Mesa at 1.6 `delta × 1.6 × 0.015625 = 0.025°`. The measured difference (HL2 ≈ 250°/s against Black Mesa
+250 × (1 + 64/fps)) means the Steam movement value reaches the camera a different number of times per frame.
+Leading explanation, **not yet proven**: Black Mesa's input system holds one value for the whole frame, while
+HL2's direct Steam read returns the movement only once. HL2 runs at two frame caps will test this.
+
+Other HL2 addresses (client RVAs): gpGlobals pointer 0x478228 (the code reads `gpGlobals->frametime` at +0x10),
+gHUD 0x4cdcf8 with the FOV sensitivity factor at +0xc, camera cvar pointer globals 0x4d257c `sc_mouse_sensitivity`,
+0x4d218c yaw, 0x4d221c pitch, 0x4d2414 `sc_sensitivity_scale`. HL2 ConVar values are not obfuscated.
+In this build HL2's slowdown is at 0x10169f50. It only triggers when the server sets the player's on-target flag
+(player+0x149e) and the input is below the dampen range.
+
+`fps_max`: Black Mesa registers it with `FCVAR_NOT_CONNECTED` (0x400000), so it's locked while in a game.
+HL2 registers it with no flags, so it can be changed from the console in game.
+
+### Black Mesa's input system keeps one stored copy per poll (traced 2026-12-21, `bin\inputsystem.dll`)
+
+The object behind `InputSystemVersion001` is the static at 0x10024988 (factory 0x10003830), vtable 0x10018654.
+* **Slot 0xb4** (what the client's camera code calls, 0x10004a20) makes **no Steam call**. It copies 13 bytes
+  (mode, x, y, active) out of a table inside the object: `this + 0x49e0 + controller × 0xe0 + action × 0xd`.
+* **0x10005a20** is the only code that fills that table. It calls `SteamInput005->RunFrame(true)` (slot 0xc), then
+  `GetConnectedControllers` (0x18), then `GetAnalogActionData` (0x54) for every action, and stores each result.
+* Its only caller is **slot 0x30, `PollInputState`** (0x100021a0), which also increments a poll counter at
+  `this + 0x2938`.
+
+So within one poll, every camera call in Black Mesa reads the same stored movement value. That's proven in code.
+How often `PollInputState` runs is checked live with `tools/pollrate.py` (pending). The measured
+250 × (1 + 64/fps) predicts one poll per frame.
+
+HL2's client calls `SteamInput()->GetAnalogActionData` itself on every camera call, with no stored copy, and HL2
+measures 248.0°/s at 60 fps and 247.8°/s at 30 fps (`measurements/spin_hl2_60fps.csv`, `spin_hl2_30fps.csv`).
+So Steam's repeated reads in one frame add up to one frame's movement. Whether Steam returns the movement only
+on the first read, or the reads fall on either side of a Steam update, isn't determined, and doesn't affect the fix.
+
+### HL2 target, measured (2026-12-21, same Steam layout, live settings snapshot: FOV factor 1.0, yaw = pitch = 0.10)
+
+| Stick | 60 fps | 30 fps |
+|---|---|---|
+| < ~33% | 0 | 0 |
+| 50% | 46°/s | – |
+| 60% | 69°/s | 68°/s |
+| 75% | 129°/s | 132°/s |
+| 85% | 180°/s | 181°/s |
+| 100% (whole-stretch slope) | 248.0°/s | 247.8°/s |
+
+Up/down matches left/right at the same stick position (measured at 60–70% stick). The 60 fps file includes a mouse
+movement at 50.7–51.4 s, which is excluded from analysis.
+
+### Plugin v0.1 verified against HL2 (2026-12-21)
+
+Setup: Black Mesa right stick Camera / Joystick Mouse / 606 / Invert Y (identical to HL2's group in the Steam layout),
+`in_gyro_look_*_sensitivity 1.6`, plugin loaded from `bms/addons` without `-insecure` (console: "Camera fix active
+... (client+0x169FA0)"). `tools/pollrate.py`: 562 input polls in 562 frames, **1.000 polls per frame**.
+
+Turn speed (°/s) at the exact stick position, from a local linear fit of 6-sample windows with steady stick:
+
+| Stick | HL2 60 fps | HL2 30 fps | BM + plugin, 147 fps | BM + plugin, 58 fps |
+|---|---|---|---|---|
+| 45% | 34 | – | 30 | 30 |
+| 55% | 56 | 55 | 58 | 57 |
+| 65% | 84 | 87 | 86 | 87 |
+| 75% | 128 | 126 | 126 | 125 |
+| 80% | 146 | 149 | 150 | 150 |
+| 85% | 177 | 172 | 168 | 169 |
+| 100% (whole-stretch slope) | 248.0 | 247.8 | 248.2 | 248.1 |
+
+The dead zone (no movement below about a third of the stick) and up/down also match (BM full stick 251°/s,
+65–70% stick 89–100°/s). Without the plugin the same layout gave about 495°/s at 60 fps and 370°/s at 135 fps.
+Recordings: `measurements/spin_bm_plugin_uncapped.csv`, `spin_bm_plugin_60fps.csv`. Single 15–22° jumps during
+spins are hitch frames (one long frame's movement applied once), not errors.
+
+### Black Mesa Joystick Camera, measured (2026-12-21)
+
+Steam layout: right stick → Joystick Camera, Wide, `in_joy_look_yaw_sensitivity 0.588`, `cl_yawspeed 210`
+(read live). 367 full-stick windows (stick at 100%, confirmed via XInput): rate = 117.7 + 5035/fps (R² 0.52),
+about 202°/s at 60 fps and 143°/s at 200 fps. The per-tick call's time value scales with frame time, so this mode is
+frame-rate dependent too. Recording: `measurements/spin_bmjoy.csv` (columns now include `stick_x`, `stick_y`).
