@@ -96,6 +96,15 @@ its auto-aim system object, which very likely returns `sk_autoaim_mode` (the rea
 One difference: HL2 multiplies the auto-aim scale by `sc/joy/m_autoaim_scale`; Black Mesa's version skips that step
 (its range comes from `sk_autoaim_scale<skill>` elsewhere).
 
+**Correction (2026-12-21): Black Mesa's guns don't use it.** The function exists, but the Glock, MP5 and .357 attack code
+(0x10490320) fires along player slot 0x240 (0x104802b0) = eye angles + punch (+0x934) + recoil (+0x14bc). Neither that
+nor the bullet simulation (20 functions from 0x1034ee40 / 0x10350310) touches the auto-aim system or target. The only
+player weapons found calling it are the tau cannon with scale 0 (returns the plain view direction) and the tripmine.
+Hornets pick targets separately (0x10371660). The shotgun's own attack function (0x1048ce70) contains no call to it.
+HL2's guns do use it, with scale 1: `CBaseCombatWeapon`, `CHLMachineGun`, `CWeaponAR2`, `CWeapon357`, `CWeaponShotgun`.
+So a near miss in HL2 is bent 90% of the way to the target's body and in Black Mesa it isn't. From code, not measured.
+v0.4 adds it (see the end of this file).
+
 ### No slowdown
 Black Mesa has no equivalent of HL2's slowdown. No setting or code path scales look input on target.
 
@@ -455,3 +464,29 @@ Steam layout: right stick → Joystick Camera, Wide, `in_joy_look_yaw_sensitivit
 (read live). 367 full-stick windows (stick at 100%, confirmed via XInput): rate = 117.7 + 5035/fps (R² 0.52),
 about 202°/s at 60 fps and 143°/s at 200 fps. The per-tick call's time value scales with frame time, so this mode is
 frame-rate dependent too. Recording: `measurements/spin_bmjoy.csv` (columns now include `stick_x`, `stick_y`).
+
+### HL2's strafe pull, measured (`tools/strafe.py`, 2026-12-21)
+
+Function: hl2_complete client 0x10166b30, called from the Steam Input function 0x1016a390 (at 0x1016ad0e), which runs both
+per frame and per tick. For one call:
+
+    step = frametime x 300 x 0.03 x speedF x strafeF x alignF        (9 deg/s at most, yaw only)
+    speedF  = speed 20..100 units/s -> 0..1
+    strafeF = (|dot(view, move direction)| 0.707..0.975 -> 1..0) squared
+    alignF  = |dot(view, direction to aim point)| 0.8..1 -> 0..1
+
+The aim point is `m_vecAutoAimPoint` plus the target's movement since the previous call. On a direct hit that point is where
+the crosshair hits, otherwise the target's body. Not applied in vehicles.
+
+The open question was whether one or both calls count. `measurements/strafe_hl2_barrel_60fps.csv`: 60 s of strafing past
+an explosive barrel 207-328 units away at 60 fps, right stick never touched (0 of 3600 frames).
+
+| Speed (units/s) | Frames | One-call formula | Measured | Ratio |
+|---|---|---|---|---|
+| 60-100 | 22 | 6.36 deg/s | 14.49 | 2.07 |
+| 100-150 | 32 | 8.83 | 19.14 | 2.16 |
+| 150-400 | 867 | 8.91 | 18.12 | 2.02 |
+
+Result: 2.03 (+/- 0.02) times the formula, so both calls count and the pull peaks at about 18 deg/s. Single frames
+scatter because ticks and frames don't line up. The plugin applies the doubled step once per frame;
+`tests/rules_test.cpp` replays the recording through the plugin's own function: 1.009 over 1076 frames.
