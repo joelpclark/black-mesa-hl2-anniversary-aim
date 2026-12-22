@@ -599,3 +599,22 @@ One minute of normal play at the default sensitivity (0.85), v0.5.0 build sha1 a
 - **Angle limit:** in the first frame after each target update, v0.5 had targets at 7.7 and 7.9 deg with the slowdown on (2 of 48
   updates). In the v0.4 recordings none of 219 was above 7.23. That fits the wider limit, but the view can move a little
   within a frame (one v0.5 update read 9.8), so two cases aren't proof. `tests/hooks_test.cpp` is the direct check.
+
+### The shotgun, measured with v0.5 (2026-12-22)
+
+Another minute of normal play, same build. `measurements/play_bm_v05_shotgun.csv`, `..._shots.csv`, `..._health.csv`. 16 shotgun blasts
+and 14 MP5 shots, all following the rule. One blast is one call to the firing function, so all its pellets are turned together.
+
+| Shotgun blasts | Count | Watched target hurt |
+|---|---|---|
+| Straight at a target, not bent | 8 | 8 |
+| Near miss (21-44 units), bent 3.2-5.8 deg | 5 | 4 |
+| Passed 56 units away, outside the limit, not bent | 1 | 0 |
+| No target | 2 | 0 |
+
+- The fifth bent blast (t=27.27): two enemies stood close together. The server bent it toward the one nearer the aim, and the fired
+  line passes 2 units from that one's middle, but the recorder was watching the other, so its damage isn't known.
+- Turn speed again 248 deg/s (4.6 s at full stick).
+- Angle limit: two more targets past 7.2 deg (7.6 and 7.7) with the slowdown on. Both v0.5 runs together: 5 of 97 target updates
+  above 7.23 deg (one of them the 9.8 deg outlier), against 0 of 219 in v0.4.
+- Too few frames of strafing without steering to measure the pull here.
