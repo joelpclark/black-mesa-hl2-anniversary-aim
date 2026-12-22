@@ -3,7 +3,7 @@
 A small plugin that makes Black Mesa's controller camera and aim assist behave like
 **Half-Life 2 (20th Anniversary Update) with Aim Assist set to "Enhanced"**, played with Steam Input.
 
-> Status: **v0.5**. Camera at HL2's turn speed, HL2's slowdown and strafe pull in place of Black Mesa's view pull, and HL2's bullet bending.
+> Status: **v0.5**, measured in game. Camera at HL2's turn speed, HL2's slowdown and strafe pull in place of Black Mesa's view pull, and HL2's bullet bending.
 
 ## Why
 

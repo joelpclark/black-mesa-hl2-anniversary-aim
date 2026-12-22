@@ -584,6 +584,18 @@ The user felt the view jump during the Surface Tension run. Same fight, 2019 lap
 - **Angle limit.** Black Mesa's target search 0x10363760 asks the held weapon (vtable slot 0x4f0) for the limit. All 21 weapon classes
   in server.dll share one function, 0x10105170, which returns 0.9921875 (7.2 deg). HL2 has the same function at 0x100fd520,
   returning 0.99 (8.1 deg). With no weapon, the search uses the same constant itself (0x10363ab2). Those two instructions are
-  the only users of the constant, and both now read 0.99. The earlier, wider `sk_autoaim_consideration_cone` test (0.25-0.75)
-  doesn't get in the way. This applies to the slowdown, the pull and the bullets.
+  the only users of the constant, and both now read 0.99. The wider `sk_autoaim_consideration_cone` test before it doesn't
+  get in the way: 0.75 / 0.85 / 0.96 by difficulty in the config used here (0.25-0.75 are the defaults in the code). This applies to the slowdown, the pull and the bullets.
 - `tests/hooks_test.cpp` calls the game's own weapon function after the patch and gets 0.99.
+
+### v0.5 in Black Mesa, measured (2026-12-22)
+
+One minute of normal play at the default sensitivity (0.85), v0.5.0 build sha1 ae5325d8..., about 60 fps, all 3485 frames.
+`measurements/play_bm_v05_check.csv`, `..._shots.csv`, `..._health.csv`.
+
+- **Turn speed: 248 deg/s** with the stick held fully to one side for 5.7 s, the same as HL2 (247) and as v0.4 at 1.6.
+- Strafe pull: 1.98 (+/- 0.07) times the one-call formula, 82 usable frames.
+- 101 shots, all MP5, all following the rule: 28 straight at a target, 26 bent, 4 near but outside HL2's limits, 43 with no target.
+- **Angle limit:** in the first frame after each target update, v0.5 had targets at 7.7 and 7.9 deg with the slowdown on (2 of 48
+  updates). In the v0.4 recordings none of 219 was above 7.23. That fits the wider limit, but the view can move a little
+  within a frame (one v0.5 update read 9.8), so two cases aren't proof. `tests/hooks_test.cpp` is the direct check.
