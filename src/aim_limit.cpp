@@ -12,7 +12,7 @@ namespace hl2aim {
 namespace {
 
 constexpr float kStockLimit = 0.9921875f;
-const float g_hl2Limit = hl2::kMaxDeflection;
+volatile float g_limit = hl2::kMaxDeflection;  // the game reads this once the patch is in
 
 // The weapon's whole function: fld dword [limit]; ret
 const std::vector<int> kWeaponLimitPattern = {0xCC, 0xD9, 0x05, 0x100, 0x100, 0x100, 0x100, 0xC3, 0xCC};
@@ -47,6 +47,8 @@ std::vector<uint8_t*> LimitOperands(const Module& m, const std::vector<int>& pat
 
 bool AimLimitInstalled() { return g_installed; }
 
+void AimLimitUseHl2(bool on) { g_limit = on ? hl2::kMaxDeflection : kStockLimit; }
+
 bool AimLimitInstall() {
     if (g_installed) return true;
     if (g_gaveUp) return false;
@@ -61,7 +63,7 @@ bool AimLimitInstall() {
         g_gaveUp = true;
         return false;
     }
-    uint32_t ours = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_hl2Limit));
+    uint32_t ours = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_limit));
     for (uint8_t* at : {weapon[0], search[0]}) {
         uint32_t original;
         std::memcpy(&original, at, 4);

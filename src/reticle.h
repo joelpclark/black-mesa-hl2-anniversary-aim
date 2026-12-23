@@ -10,5 +10,6 @@ namespace hl2aim {
 bool ReticleInstalled();
 bool ReticleInstall();  // true once installed; quietly does nothing without the file
 void ReticleRestore();
+void ReticleNewLevel();  // the low warnings start over, as in HL2
 
 } // namespace hl2aim

@@ -3,6 +3,7 @@
 #include "debug_state.h"
 #include "hl2_rules.h"
 #include "log.h"
+#include "multiplayer.h"
 #include "netvars.h"
 #include "play_log.h"
 #include "scan.h"
@@ -22,7 +23,12 @@ using hl2::Vec3;
 // ---------------------------------------------------------------- magnetism removal
 
 // Black Mesa's pull function is __thiscall(C_BasePlayer*) with no stack arguments.
-void __fastcall NoMagnetism(void* /*self*/, void* /*edx*/) {}
+using MagnetismFn = void(__fastcall*)(void* self, void* edx);
+MagnetismFn g_magOriginal = nullptr;
+
+void __fastcall NoMagnetism(void* self, void* edx) {
+    if (Multiplayer()) g_magOriginal(self, edx);
+}
 
 uint8_t* g_magCallSite = nullptr;
 int32_t g_magOriginalRel = 0;
@@ -273,6 +279,7 @@ bool MagnetismRemoveInstall() {
                 static_cast<unsigned>(calls.size()));
         return false;
     }
+    g_magOriginal = reinterpret_cast<MagnetismFn>(fn);
     g_magCallSite = calls[0];
     std::memcpy(&g_magOriginalRel, g_magCallSite + 1, 4);
     int32_t rel = static_cast<int32_t>(reinterpret_cast<uint8_t*>(&NoMagnetism) - (g_magCallSite + 5));

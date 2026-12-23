@@ -2,6 +2,8 @@
 // No game or Windows code, so tests can run it. Measured from HL2 Anniversary, see research/findings.md.
 #pragma once
 
+#include "warning_rules.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -152,6 +154,13 @@ class Curves {
 public:
     Side health, ammo;
 
+    // HL2 forgets its warnings at the start of a level, so one that still applies flashes again.
+    void NewLevel() {
+        m_hp = {kStartHealth};
+        m_clip = {kStartClip};
+        m_hpFlash = m_clipFlash = 0;
+    }
+
     // clip and maxClip as the gun reports them; a gun without a magazine has maxClip <= 0 and shows a full curve.
     void Update(float now, int hp, int clip, int maxClip) {
         if (!m_started || now < m_last) {  // first frame, or a new level started its clock again
@@ -164,16 +173,9 @@ public:
         const float dt = std::min(now - m_last, 0.1f);
         m_last = now;
 
-        if (hp != m_hp) {
-            m_hp = hp;
-            m_lastEvent = now;
-            Warn(hp <= 25, &m_hpLow, &m_hpFlash);
-        }
-        if (clip != m_clip) {
-            m_clip = clip;
-            m_lastEvent = now;
-            Warn(maxClip > 1 && clip <= maxClip * 0.25f, &m_clipLow, &m_clipFlash);
-        }
+        if (hp != m_hp.value || clip != m_clip.value) m_lastEvent = now;
+        if (m_hp.Update(hp, LowHealth(hp))) m_hpFlash = 255.0f;
+        if (m_clip.Update(clip, LowClip(clip, maxClip))) m_clipFlash = 255.0f;
 
         // Dim to a quarter a second after the last change, over 2 s; back to full in 0.5 s.
         const bool dim = now - m_lastEvent > 1.0f;
@@ -187,24 +189,19 @@ public:
 
         const int pulse = static_cast<int>(std::fabs(std::sin(now * 8.0f)) * 128.0f);
         const float alpha = Alpha(now) / 255.0f;
-        Fill(&health, 1.0 - hp * 0.01, m_hpLow, &m_hpFlash, pulse, dt, alpha);
-        Fill(&ammo, maxClip > 0 ? 1.0 - static_cast<double>(clip) / maxClip : 0.0, m_clipLow, &m_clipFlash, pulse, dt, alpha);
+        Fill(&health, 1.0 - hp * 0.01, m_hp.low, &m_hpFlash, pulse, dt, alpha);
+        Fill(&ammo, maxClip > 0 ? 1.0 - static_cast<double>(clip) / maxClip : 0.0, m_clip.low, &m_clipFlash, pulse, dt, alpha);
     }
 
 private:
-    bool m_started = false, m_dimmed = false, m_hpLow = false, m_clipLow = false;
-    int m_hp = -1000, m_clip = -1000;
+    bool m_started = false, m_dimmed = false;
+    LowWarning m_hp{kStartHealth}, m_clip{kStartClip};
     float m_last = 0, m_lastEvent = 0, m_hpFlash = 0, m_clipFlash = 0;
     float m_from = 255, m_to = 255, m_fadeStart = 0, m_fade = 1;
 
     float Alpha(float now) const {
         float t = std::min(1.0f, std::max(0.0f, (now - m_fadeStart) / m_fade));
         return m_from + (m_to - m_from) * t;
-    }
-
-    static void Warn(bool low, bool* wasLow, float* flash) {
-        if (low && !*wasLow) *flash = 255.0f;
-        *wasLow = low;
     }
 
     static void Fill(Side* s, double empty, bool low, float* flash, int pulse, float dt, float alpha) {

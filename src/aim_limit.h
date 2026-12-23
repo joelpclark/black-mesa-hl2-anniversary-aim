@@ -10,5 +10,6 @@ namespace hl2aim {
 bool AimLimitInstall();  // true once both places use HL2's limit
 void AimLimitRestore();
 bool AimLimitInstalled();
+void AimLimitUseHl2(bool on);  // false: Black Mesa's own 7.2 degrees, for multiplayer
 
 } // namespace hl2aim

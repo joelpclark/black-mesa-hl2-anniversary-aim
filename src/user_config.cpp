@@ -33,6 +33,13 @@ void UserConfigInit(CreateInterfaceFn engineFactory) {
     }
 }
 
+bool EngineCommand(const char* command) {
+    void* fn = g_engine ? (*reinterpret_cast<void***>(g_engine))[kServerCommandSlot] : nullptr;
+    if (!fn || std::memcmp(fn, kServerCommandStart, sizeof kServerCommandStart) != 0) return false;
+    reinterpret_cast<ServerCommandFn>(fn)(g_engine, command);
+    return true;
+}
+
 void UserConfigRunOnce() {
     if (g_done) return;
     g_done = true;
@@ -40,12 +47,10 @@ void UserConfigRunOnce() {
         Log("Settings: no cfg\\hl2aim.cfg, nothing to run.");
         return;
     }
-    void* fn = g_engine ? (*reinterpret_cast<void***>(g_engine))[kServerCommandSlot] : nullptr;
-    if (!fn || std::memcmp(fn, kServerCommandStart, sizeof kServerCommandStart) != 0) {
+    if (!EngineCommand("exec hl2aim.cfg\n")) {
         LogWarn("Settings: the engine's command function wasn't recognized. cfg\\hl2aim.cfg not run.");
         return;
     }
-    reinterpret_cast<ServerCommandFn>(fn)(g_engine, "exec hl2aim.cfg\n");
     Log("Settings: running cfg\\hl2aim.cfg.");
 }
 

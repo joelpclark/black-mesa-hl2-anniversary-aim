@@ -3,6 +3,7 @@
 #include "aim_assist.h"
 #include "hl2_rules.h"
 #include "log.h"
+#include "multiplayer.h"
 #include "scan.h"
 
 #include <windows.h>
@@ -35,6 +36,10 @@ int CurrentFrame() {
 }
 
 void __fastcall CameraHook(void* self, void* edx, float frametime, float* viewangles, void* cmd) {
+    if (Multiplayer()) {
+        g_original(self, edx, frametime, viewangles, cmd);
+        return;
+    }
     int frame = CurrentFrame();
     if (frame != -1 && frame == g_lastFrame) {
         return;  // this frame's Steam delta has already been applied
@@ -58,6 +63,11 @@ void __fastcall CameraHook(void* self, void* edx, float frametime, float* viewan
 } // namespace
 
 bool CameraFixInstalled() { return g_installed; }
+
+int ClientPlayerLimit() {
+    if (!g_globalsPtr || !*g_globalsPtr) return 0;
+    return *reinterpret_cast<int*>(*g_globalsPtr + 0x14);  // CGlobalVarsBase::maxClients
+}
 
 bool GameTime(float* seconds) {
     if (!g_globalsPtr || !*g_globalsPtr) return false;

@@ -6,6 +6,7 @@
 #include "../src/aim_limit.h"
 #include "../src/bullet_bend.h"
 #include "../src/camera_fix.h"
+#include "../src/multiplayer.h"
 #include "../src/reticle.h"
 #include "../src/scan.h"
 
@@ -51,6 +52,29 @@ static bool InThisProgram(uint8_t* p) {
     return VirtualQuery(p, &info, sizeof info) && info.AllocationBase == GetModuleHandleA(nullptr);
 }
 
+// Stands in for one of the game's functions: counts the calls and returns, popping `argBytes` like the original.
+static int CountCalls(uint8_t* site, uint8_t* game, uint8_t argBytes, int calls) {
+    static int count;
+    count = 0;
+    uint8_t stub[] = {0xFF, 0x05, 0, 0, 0, 0, 0xC2, argBytes, 0x00};  // inc [count]; ret argBytes
+    const uint32_t at = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&count));
+    std::memcpy(stub + 2, &at, 4);
+    uint8_t original[sizeof stub];
+    std::memcpy(original, game, sizeof stub);
+    hl2aim::WriteCode(game, stub, sizeof stub);
+    for (int i = 0; i < calls; ++i) {
+        if (argBytes) {
+            using CameraFn = void(__fastcall*)(void*, void*, float, float*, void*);
+            reinterpret_cast<CameraFn>(TargetOf(site))(nullptr, nullptr, 0.0f, nullptr, nullptr);
+        } else {
+            using PullFn = void(__fastcall*)(void*, void*);
+            reinterpret_cast<PullFn>(TargetOf(site))(nullptr, nullptr);
+        }
+    }
+    hl2aim::WriteCode(game, original, sizeof original);
+    return count;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::printf("usage: hooks_test \"<Black Mesa>\\bms\\bin\"\n");
@@ -92,6 +116,44 @@ int main(int argc, char** argv) {
         Expect(true, "a call through the plugin reaches the game's firing function and returns");
     }
 
+    // Multiplayer. Give the mapped game a stand-in for its global variables and change the player limit.
+    auto globals = hl2aim::FindPatternAll(client, {0x8B, 0x0D, 0x100, 0x100, 0x100, 0x100, 0x8B, 0x15, 0x100, 0x100, 0x100,
+                                                   0x100, 0xF3, 0x0F, 0x59, 0x41, 0x1C});
+    uint32_t fake[16] = {}, *limitNow = &fake[5], *frame = &fake[1];
+    uint8_t* cameraSite = nullptr;
+    uint8_t* pullSite = nullptr;
+    auto gameTarget = [&](uint8_t* site) {  // where the call went before the plugin
+        int32_t rel;
+        std::memcpy(&rel, &clientBefore[site + 1 - client.text.begin], 4);
+        return site + 5 + rel;
+    };
+    for (uint8_t* site : c) {
+        uint8_t* fn = gameTarget(site);
+        if (!globals.empty() && globals[0] > fn && globals[0] < fn + 0x200) cameraSite = site;
+        else pullSite = site;
+    }
+    Expect(cameraSite && pullSite, "found the camera call and the pull call");
+    if (cameraSite && pullSite) {
+        uint32_t address;
+        std::memcpy(&address, globals[0] + 2, 4);
+        auto pointer = reinterpret_cast<uint32_t**>(static_cast<uintptr_t>(address));
+        uint32_t* before = *pointer;
+        *pointer = fake;
+        *limitNow = 1;
+        *frame = 100;
+        Expect(!hl2aim::Multiplayer(), "player limit 1: single player");
+        Expect(CountCalls(cameraSite, gameTarget(cameraSite), 12, 2) == 1, "single player: the camera runs once per frame");
+        Expect(CountCalls(pullSite, gameTarget(pullSite), 0, 2) == 0, "single player: Black Mesa's pull doesn't run");
+        *limitNow = 16;
+        *frame = 101;
+        Expect(hl2aim::Multiplayer(), "player limit 16: multiplayer");
+        Expect(CountCalls(cameraSite, gameTarget(cameraSite), 12, 2) == 2, "multiplayer: every camera call goes to the game");
+        Expect(CountCalls(pullSite, gameTarget(pullSite), 0, 2) == 2, "multiplayer: Black Mesa's pull runs as usual");
+        *limitNow = 1;
+        Expect(!hl2aim::Multiplayer(), "back to player limit 1: on again");
+        *pointer = before;
+    }
+
     // The angle limit: two 4-byte operands change, and the game's own weapon function then returns HL2's value.
     const std::vector<uint8_t> beforeLimit = Text(server);
     Expect(hl2aim::AimLimitInstall(), "HL2's angle limit installs");
@@ -102,14 +164,19 @@ int main(int argc, char** argv) {
     }
     Expect(groups.size() == 2, "server: exactly 2 limit operands changed, nothing else");
     using LimitFn = float(__cdecl*)();
-    bool limit = false;
+    bool limit = false, stockInMultiplayer = false;
     for (uint8_t* p : hl2aim::FindPatternAll(server, {0xCC, 0xD9, 0x05, 0x100, 0x100, 0x100, 0x100, 0xC3, 0xCC})) {
         uint32_t address;
         std::memcpy(&address, p + 3, 4);
-        if (InThisProgram(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address))))
-            limit = reinterpret_cast<LimitFn>(p + 1)() == 0.99f;
+        if (!InThisProgram(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(address)))) continue;
+        limit = reinterpret_cast<LimitFn>(p + 1)() == 0.99f;
+        hl2aim::ServerPlayerLimit(16);
+        stockInMultiplayer = hl2aim::Multiplayer() && reinterpret_cast<LimitFn>(p + 1)() == 0.9921875f;
+        hl2aim::ServerPlayerLimit(1);
+        limit = limit && reinterpret_cast<LimitFn>(p + 1)() == 0.99f;
     }
     Expect(limit, "the game's weapon limit function now returns HL2's 0.99");
+    Expect(stockInMultiplayer, "hosting multiplayer: it returns Black Mesa's own 0.9922");
     hl2aim::AimLimitRestore();
     Expect(Text(server) == beforeLimit, "removing the limit restores every byte");
 
