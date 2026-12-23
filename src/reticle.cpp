@@ -3,9 +3,10 @@
 #include "camera_fix.h"
 #include "log.h"
 #include "multiplayer.h"
-#include "netvars.h"
+#include "player_state.h"
 #include "reticle_rules.h"
 #include "scan.h"
+#include "settings_file.h"
 
 #include <windows.h>
 #include <cstdio>
@@ -28,14 +29,6 @@ const std::vector<int> kDrawPattern = {
     0xFF, 0xA0, 0xCC, 0x05, 0x00, 0x00, 0x5E, 0xC3};           // jmp [eax+5CCh]
 constexpr int kJumpAt = 25;
 constexpr int kDrawSlot = 0x5CC / 4;
-
-// Weapon methods, checked before use.
-constexpr int kMaxClipSlot = 0x520 / 4;
-constexpr int kClipSlot = 0x580 / 4;
-const std::vector<int> kMaxClipPattern = {
-    0x56, 0x0F, 0xB7, 0xB1, 0x100, 0x100, 0x100, 0x100, 0xE8, 0x100, 0x100, 0x100, 0x100,
-    0x56, 0x8B, 0xC8, 0x8B, 0x10, 0xFF, 0x52, 0x14, 0x5E, 0x8B, 0x80, 0xD8, 0x02, 0x00, 0x00, 0xC3};
-const std::vector<int> kClipPattern = {0x8B, 0x81, 0x100, 0x100, 0x00, 0x00, 0xC3};
 
 // Drawing methods of Black Mesa's vguimatsurface.dll ("VGUI_Surface030"), checked before use.
 constexpr int kSetColorSlot = 14;        // DrawSetColor(int r, int g, int b, int a)
@@ -68,7 +61,6 @@ const std::vector<int> kSetFlagPattern = {
     0x9C, 0x01, 0x00, 0x00, 0x8B, 0xC8, 0x8B, 0x10, 0xFF, 0x92, 0xE8, 0x02, 0x00, 0x00};
 
 using DrawFn = void(__fastcall*)(void* weapon, void* edx);
-using GetIntFn = int(__fastcall*)(void* self, void* edx);
 using SetColorFn = void(__fastcall*)(void* self, void* edx, int r, int g, int b, int a);
 using SetTextureDataFn = void(__fastcall*)(void* self, void* edx, int id, const uint8_t* rgba, int w, int h, int, int);
 using SetTextureFn = void(__fastcall*)(void* self, void* edx, int id);
@@ -85,13 +77,9 @@ bool g_installed = false;
 
 enum class State { Untried, Ready, Failed };
 State g_surfaceState = State::Untried;
-State g_weaponState = State::Untried;
 void* g_surface = nullptr;
 
-bool g_wanted = false;  // the settings file is there
-double g_scale = 1.0;
-FILETIME g_fileTime{};
-uint64_t g_nextFileCheck = 0;
+SettingsFile g_file("hl2aim_reticle.cfg", "size", 0.5, 4.0);
 
 // Our texture: left full, left outline, right full, right outline side by side, then the five dots.
 bool g_hasTexture = false;
@@ -103,8 +91,6 @@ reticle::Layout g_layout;
 constexpr int kGap = 2, kDotStep = reticle::kMaxDot + kGap;
 
 reticle::Curves g_curves;
-ClientClass* g_playerClass = nullptr;
-int g_healthOffset = -1;
 
 void** Vtable(void* object) { return *reinterpret_cast<void***>(object); }
 
@@ -122,22 +108,6 @@ bool Matches(void* object, int slot, const std::vector<int>& pattern) {
     }
 }
 
-// cfg\hl2aim_reticle.cfg: a line "size 1.5". Anything else is ignored.
-double ReadScale(const std::string& path) {
-    double scale = 1.0;
-    FILE* f = nullptr;
-    if (fopen_s(&f, path.c_str(), "r") != 0 || !f) return scale;
-    char line[256];
-    while (std::fgets(line, sizeof line, f)) {
-        char* p = line + std::strspn(line, " \t");
-        if (_strnicmp(p, "size", 4) != 0) continue;
-        double v = std::atof(p + 4 + std::strspn(p + 4, " \t\"="));
-        if (v > 0) scale = v < 0.5 ? 0.5 : (v > 4.0 ? 4.0 : v);
-    }
-    std::fclose(f);
-    return scale;
-}
-
 // HL2's own test for its larger, couch-size reticle: Steam sets these for games it starts on a Steam Deck and from
 // Big Picture or Gaming Mode.
 bool Flag(const char* name) {
@@ -151,21 +121,13 @@ bool GamepadMode() {
     return on;
 }
 
-void CheckFile() {
-    g_nextFileCheck = GetTickCount64() + 1000;
-    std::string dir = PluginFolder();
-    std::string path = dir + "..\\cfg\\hl2aim_reticle.cfg";
-    WIN32_FILE_ATTRIBUTE_DATA info{};
-    bool there = !dir.empty() && GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &info);
-    if (there && (!g_wanted || CompareFileTime(&info.ftLastWriteTime, &g_fileTime) != 0)) {
-        g_fileTime = info.ftLastWriteTime;
-        g_scale = ReadScale(path);
+void Report(SettingsFile::Event event) {
+    if (event == SettingsFile::Event::Read) {
         Log("Reticle: HL2's %s size x %.2f (SteamDeck %d, SteamTenFoot %d).", GamepadMode() ? "Big Picture" : "desktop",
-            g_scale, Flag("SteamDeck"), Flag("SteamTenFoot"));
-    } else if (!there && g_wanted) {
+            g_file.value(), Flag("SteamDeck"), Flag("SteamTenFoot"));
+    } else if (event == SettingsFile::Event::Removed) {
         Log("Reticle: cfg\\hl2aim_reticle.cfg is gone, back to Black Mesa's crosshairs.");
     }
-    g_wanted = there;
 }
 
 bool SurfaceReady() {
@@ -187,15 +149,6 @@ bool SurfaceReady() {
     return true;
 }
 
-bool WeaponReady(void* weapon) {
-    if (g_weaponState == State::Untried) {
-        bool ok = Matches(weapon, kMaxClipSlot, kMaxClipPattern) && Matches(weapon, kClipSlot, kClipPattern);
-        g_weaponState = ok ? State::Ready : State::Failed;
-        if (!ok) LogWarn("Reticle: ammo wasn't recognized. The right curve stays full.");
-    }
-    return g_weaponState == State::Ready;
-}
-
 int PowerOfTwo(int v) {
     int p = 1;
     while (p < v) p *= 2;
@@ -207,9 +160,9 @@ bool PrepareTexture() {
     int w = 0, h = 0;
     Method<ScreenSizeFn>(g_surface, kScreenSizeSlot)(g_surface, nullptr, &w, &h);
     if (w < 320 || h < 200 || w > 16384 || h > 16384) return false;
-    if (g_hasTexture && w == g_screenWide && h == g_screenTall && g_scale == g_drawnScale) return true;
+    if (g_hasTexture && w == g_screenWide && h == g_screenTall && g_file.value() == g_drawnScale) return true;
 
-    const reticle::Layout l = reticle::Place(w, h, GamepadMode(), g_scale);
+    const reticle::Layout l = reticle::Place(w, h, GamepadMode(), g_file.value());
     const int step = l.curveWide + kGap;
     const int tw = PowerOfTwo(4 * step + 5 * kDotStep), th = PowerOfTwo(l.curveTall);
     std::vector<uint8_t> rgba(static_cast<size_t>(tw) * th * 4);
@@ -242,7 +195,7 @@ bool PrepareTexture() {
     g_layout = l;
     g_screenWide = w;
     g_screenTall = h;
-    g_drawnScale = g_scale;
+    g_drawnScale = g_file.value();
     LogFileOnly("Reticle: drawn for %dx%d, curves %dx%d.", w, h, l.curveWide, l.curveTall);
     return true;
 }
@@ -275,37 +228,17 @@ void DrawSide(const reticle::Side& side, int x, int fullColumn) {
     }
 }
 
-int ReadHealth() {
-    constexpr int kFull = 100;
-    if (!EntitiesInit()) return kFull;
-    uint8_t* player = EntityByIndex(1);  // single player: the local player is entity 1
-    ClientClass* cls = ClassOf(player);
-    if (!cls) return kFull;
-    if (cls != g_playerClass) {
-        g_playerClass = cls;
-        g_healthOffset = NetvarOffset(cls, "m_iHealth");
-        if (g_healthOffset < 0) LogWarn("Reticle: health not found. The left curve stays full.");
-    }
-    if (g_healthOffset < 0) return kFull;
-    int health;
-    std::memcpy(&health, player + g_healthOffset, sizeof health);
-    return health;
-}
-
 void __fastcall DrawHook(void* weapon, void* edx) {
-    if (GetTickCount64() >= g_nextFileCheck) CheckFile();
-    if (Multiplayer() || !g_wanted || !SurfaceReady() || !PrepareTexture()) {
+    Report(g_file.CheckIfDue());
+    if (Multiplayer() || !g_file.there() || !SurfaceReady() || !PrepareTexture()) {
         Method<DrawFn>(weapon, kDrawSlot)(weapon, edx);  // Black Mesa's own crosshair
         return;
     }
-    int clip = -1, maxClip = -1;
-    if (WeaponReady(weapon)) {
-        clip = Method<GetIntFn>(weapon, kClipSlot)(weapon, nullptr);
-        maxClip = Method<GetIntFn>(weapon, kMaxClipSlot)(weapon, nullptr);
-    }
+    int clip, maxClip;
+    WeaponAmmo(weapon, &clip, &maxClip);
     float now = 0;
     if (!GameTime(&now)) now = static_cast<float>(GetTickCount64() % 86400000) / 1000.0f;
-    g_curves.Update(now, ReadHealth(), clip, maxClip);
+    g_curves.Update(now, PlayerHealth(), clip, maxClip);
 
     Method<SetTextureFn>(g_surface, kSetTextureSlot)(g_surface, nullptr, g_texture);
     DrawSide(g_curves.health, g_layout.leftX, 0);
@@ -321,10 +254,12 @@ void __fastcall DrawHook(void* weapon, void* edx) {
 
 bool ReticleInstalled() { return g_installed; }
 
+void ReticleNewLevel() { g_curves.NewLevel(); }
+
 bool ReticleInstall() {
     if (g_installed) return true;
-    CheckFile();
-    if (!g_wanted) return false;
+    Report(g_file.Check());
+    if (!g_file.there()) return false;
     Module client = FindModule("client.dll");
     if (!client.ok()) return false;  // not loaded yet; try again later
     auto hits = FindPatternAll(client, kDrawPattern);

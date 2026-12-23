@@ -685,12 +685,13 @@ In the game on Windows at 1080p, the log showed curves of 22x63 from the normal 
 as in HL2. The player compared the low warning with HL2 side by side: the whole curve flashes red, then drops to its level, in both.
 Not checked yet: SteamOS, and HL2's Linux version, which may draw its fonts differently.
 
-### Staying out of multiplayer (2026-12-22, checked outside the game only)
+### Staying out of multiplayer (2026-12-22)
 
 - Both sides use `gpGlobals->maxClients` (+0x14), which read 1 in single player. Black Mesa's client compares it with 1 in 18 places the same way.
 - Joining a server: the client's value. Hosting: the player limit the engine hands to the plugin's `ServerActivate`.
 - With a limit above 1, the camera, view pull, firing and crosshair hooks pass every call to the game, and the angle limit goes back to
   0.9921875. `tests/hooks_test.cpp` checks this on the real game files for all but the crosshair and firing hooks.
+- In the game on Windows, the mod stayed on through four loads in single player (2026-12-23). A real multiplayer game hasn't been tried.
 
 ### Alpha 2 on a Steam Machine (2026-12-22, from the mod's log)
 
@@ -713,3 +714,20 @@ pixels, trying heights within 5 px and shifts within 4 px of the rule.
 - Compared on the same TV (Black Mesa's pixels count double), the parts are at most about 2 pixels apart at 4K, or 1 at 1080p.
 - Curve strength, blended in linear light: 0.52 to 0.56 in both games; 0x8A / 255 is 0.54.
 - Not known: where this HL2 puts its parts at 1080p.
+
+### Low ammo beep (2026-12-23, from code and files)
+
+- HL2's `CHUDQuickInfo::Paint` (client.dll 0x102220e0) plays `HUDQuickInfo.LowAmmo` when the clip changes to a quarter or less and holds
+  more than one round. It plays once until the clip is no longer low. The red flash starts at the same moment.
+- The sound is `common/warning.wav`, volume 0.8, no distance falloff.
+- Every level starts over (0x10221f70): last health 100, last clip 0, no warnings. So the curves flash again after loading a save with low
+  health or ammo. The mod's reticle now does this too.
+- Black Mesa ships `hev_vox/ammowarning.wav`, which none of its scripts use: the same three pulses, 0.240 s against 0.278 s. Its RMS
+  is 0.375 against 0.246, so 0.525 plays it as loud as HL2's.
+- Black Mesa's engine command `playvol <file> <volume>` has no flags (no cheat needed) and plays with no distance falloff (0x1006d9b0).
+- When a gun is out of ammo, both games' suits say "ammunition depleted" (`!HEV_AMO0`), so the beep doesn't clash with it.
+- Checked in the game on Windows: the beep came at 4 of 17 pistol rounds, and sounded right next to HL2's.
+
+### Black Mesa's crosshair doesn't turn red on enemies (2026-12-23, from code)
+
+Its check (0x10277590) needs a player under the crosshair, so in single player it never fires.

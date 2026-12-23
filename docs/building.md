@@ -18,6 +18,7 @@ None of these start a game. Replace `<Black Mesa>` and `<Half-Life 2>` with your
 |---|---|
 | `tests\run_tests.cmd` | The aim, zoom and reticle rules, including HL2's own target flag from live recordings |
 | `tests\run_hooks_test.cmd "<Black Mesa>\bms\bin"` | Every patch goes in and comes out cleanly on the real game files, and stays out of multiplayer |
+| `tests\run_beeps_test.cmd` | When the low ammo beep plays, how loud, and its settings file |
 | `tests\run_load_test.cmd` | The built plugin loads and writes its log. Run `build.cmd` first |
 | `tests\run_reticle_test.cmd "<Half-Life 2>"` | The reticle against HL2's own, pixel by pixel |
 | `python tools\check_patterns.py "<Black Mesa>\bms\bin\client.dll"` | The game code the mod looks for is there. Useful after a Black Mesa update |

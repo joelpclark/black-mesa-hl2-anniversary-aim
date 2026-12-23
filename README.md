@@ -10,6 +10,7 @@ Makes playing Black Mesa with a controller feel like **Half-Life 2's 20th Annive
 - **HL2's aim assist.** The camera slows down near enemies instead of being dragged toward them, and near misses still hit.
 - **Slower turning when you zoom** with the crossbow or the .357.
 - **HL2's reticle**, with your health and ammo beside it. [Optional](#options).
+- **HL2's low ammo beep.** [Optional](#options).
 - **HL2's weapon cross** on the D-pad. [Optional](#options).
 
 It doesn't change any of Black Mesa's files, and removing it is as easy as deleting the files you added.
@@ -62,6 +63,10 @@ matches HL2.
 - To make it bigger, open `bms/cfg/hl2aim_reticle.cfg` in a text editor and change `size 1.0` to `1.5` or `2.0`. It updates as soon as you
   save, even while you play.
 - To go back to Black Mesa's crosshairs, delete that file.
+
+**Low ammo beep.** It plays once when your magazine is down to a quarter.
+- To change how loud it is, open `bms/cfg/hl2aim_beeps.cfg` and change `volume 1.0`. It also updates as soon as you save.
+- To turn it off, delete that file.
 
 **Weapon cross.** To keep Black Mesa's own weapon menu, delete `bms/cfg/hl2aim.cfg` before you first start the game with the mod. Black Mesa
 remembers this setting. To undo it later, enter `hud_fastswitch 1` in the console.

@@ -6,6 +6,7 @@
 
 #include "aim_assist.h"
 #include "aim_limit.h"
+#include "beeps.h"
 #include "bullet_bend.h"
 #include "camera_fix.h"
 #include "log.h"
@@ -50,6 +51,7 @@ public:
         hl2aim::LogSystem();
         hl2aim::UserConfigInit(interfaceFactory);
         TryInstall();  // client.dll may not be loaded yet; LevelInit retries
+        hl2aim::BeepsStart();
         return true;
     }
     virtual void Unload() {
@@ -67,11 +69,15 @@ public:
         }
         hl2aim::LogFileOnly("Level %s.", mapName ? mapName : "?");
         hl2aim::UserConfigRunOnce();
+        hl2aim::ReticleNewLevel();
+        hl2aim::BeepsNewLevel();
     }
     virtual void ServerActivate(edict_t* /*edicts*/, int /*edictCount*/, int clientMax) {
         hl2aim::ServerPlayerLimit(clientMax);
     }
-    virtual void GameFrame(bool /*simulating*/) {}
+    virtual void GameFrame(bool simulating) {
+        if (simulating) hl2aim::BeepsFrame();  // not while paused
+    }
     virtual void LevelShutdown() { hl2aim::PlayLogFlush(); }
     virtual void ClientActive(edict_t* /*entity*/) {}
     virtual void ClientDisconnect(edict_t* /*entity*/) {}

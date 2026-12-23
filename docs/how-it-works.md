@@ -35,6 +35,7 @@ In a multiplayer game, hosted or joined, every part steps aside and Black Mesa r
 | Target angle | Targets are found up to 8.1° from the crosshair instead of 7.2°, which helps with close enemies. | From HL2's code |
 | Zoom | Turning slows down in step with the field of view. | 27.7°/s with the crossbow and 152.7°/s with the .357, HL2's rule gives 27.4 and 150.9 |
 | Reticle | HL2's size, position, colors and low warnings, drawn from our own shapes. No Valve file is used. | Dots match in every pixel, curves are slightly different at the edges |
+| Low ammo beep | Plays when the ammo curve starts to flash red, by HL2's rule. The sound is Black Mesa's own `ammowarning.wav`, turned down to HL2's loudness. | Rule from HL2's code. Both sounds are three quick pulses, 0.24 s against HL2's 0.28 s |
 
 The reticle was built from HL2's Windows version. Screenshots from a Steam Machine (HL2 at 4K, Black Mesa at 1080p) match in size and brightness, with parts placed up to about one 1080p pixel apart.
 
@@ -46,8 +47,7 @@ The numbers were measured on Windows. On a Steam Machine (Proton 11.0, 1080p, 12
   `sk_autoaim_enabled 0` in the console.
 - **The slowdown always acts like HL2 at 60 fps.** HL2's slowdown depends on frame rate: turns faster than 3.5° per frame aren't slowed, which
   is 210°/s at 60 fps but over 500°/s at 144 fps. The mod behaves like 60 fps at any frame rate.
-- **Black Mesa decides when a crosshair shows**, so the reticle disappears when Black Mesa's would. HL2's low health and ammo beeps aren't
-  included, and the reticle doesn't turn red over enemies, because HL2's doesn't.
+- **Black Mesa decides when a crosshair shows**, so the reticle disappears when Black Mesa's would. The beep still plays then.
 
 ## Known small difference
 
@@ -63,7 +63,7 @@ The numbers were measured on Windows. On a Steam Machine (Proton 11.0, 1080p, 12
 | v0.3 | HL2's strafe pull |
 | v0.4 | HL2's bullet bending |
 | v0.5 | HL2's turn speed built in, HL2's target angle |
-| v0.6 | Zoom, reticle, weapon cross, log file, off in multiplayer |
+| v0.6 | Zoom, reticle, low ammo beep, weapon cross, log file, off in multiplayer |
 
 ## What the log holds
 

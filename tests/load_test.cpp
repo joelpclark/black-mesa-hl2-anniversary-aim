@@ -38,6 +38,7 @@ struct Plugin {  // the first methods of IServerPluginCallbacks, in order
     virtual const char* GetPluginDescription() = 0;
     virtual void LevelInit(const char* map) = 0;
     virtual void ServerActivate(void* edicts, int edictCount, int playerLimit) = 0;
+    virtual void GameFrame(bool simulating) = 0;
 };
 
 int main(int argc, char** argv) {
@@ -73,12 +74,14 @@ int main(int argc, char** argv) {
     plugin->ServerActivate(nullptr, 0, 1);
     Expect(ReadAll(log).find("Single player: the mod is on again.") != std::string::npos, "back in single player: on again");
     plugin->LevelInit("test2");
+    for (int i = 0; i < 3; ++i) plugin->GameFrame(true);  // no player yet: nothing to warn about
     Expect(g_commands.size() == 1 && g_commands[0] == "exec hl2aim.cfg\n", "hl2aim.cfg is run once, on the first map");
 
     std::string text = ReadAll(log);
     std::printf("--- hl2aim.log\n%s---\n", text.c_str());
     Expect(text.find("loading") != std::string::npos && text.find("Running on") != std::string::npos, "the log is written");
     Expect(text.find("Reticle: HL2's desktop size x 1.00") != std::string::npos, "the reticle settings are read");
+    Expect(text.find("Beeps: on for low ammo, HL2's volume x 1.00") != std::string::npos, "the beep's settings are read");
     Expect(text.find("Level test2.") != std::string::npos, "each level is noted");
     Expect(text.find(":\\") == std::string::npos && text.find("Users") == std::string::npos, "the log has no folder paths");
     plugin->Unload();

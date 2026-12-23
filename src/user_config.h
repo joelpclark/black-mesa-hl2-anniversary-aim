@@ -9,4 +9,7 @@ using CreateInterfaceFn = void*(__cdecl*)(const char* name, int* returnCode);
 void UserConfigInit(CreateInterfaceFn engineFactory);
 void UserConfigRunOnce();
 
+// Runs a console command. False if the engine's function for that wasn't recognized.
+bool EngineCommand(const char* command);
+
 } // namespace hl2aim

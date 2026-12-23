@@ -197,7 +197,7 @@ class Image:
     def method(self, vt, slot): return self.at(struct.unpack_from('<I', self.d, vt + slot * 4)[0])
 
 rsrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'reticle.cpp')).read()
-rsrc_slot = lambda n: eval(re.search(n + r' = (0x[0-9A-Fa-f]+ / 4|\d+);', rsrc).group(1).replace('/', '//'))
+rsrc_slot = lambda n, src=rsrc: eval(re.search(n + r' = (0x[0-9A-Fa-f]+ / 4|\d+);', src).group(1).replace('/', '//'))
 hits = re.findall(from_source('kDrawPattern', 'reticle.cpp'), text, re.S)
 print('13. crosshair function:', len(hits)); ok &= len(hits) == 1
 
@@ -207,11 +207,13 @@ want = [(surf, b'CMatSystemSurface', n) for n in ('SetColor', 'SetTextureData', 
 want += [(mats, b'CMaterial_QueueFriendly', 'SetFlag')]
 want += [(cimg, b'C_Weapon_' + w, n) for w in (b'Glock', b'357', b'MP5', b'Shotgun', b'Crossbow', b'RPG', b'Tau', b'Gluon', b'HiveHand', b'Crowbar')
          for n in ('MaxClip', 'Clip')]
+psrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'player_state.cpp')).read()
 bad = []
 for img, cls, n in want:
+    src, name = (psrc, 'player_state.cpp') if 'Clip' in n else (rsrc, 'reticle.cpp')
     vts = img.vtables(cls)
-    f = img.method(vts[0], rsrc_slot('k%sSlot' % n)) if len(vts) == 1 else None
-    if f is None or not re.match(from_source('k%sPattern' % n, 'reticle.cpp'), img.d[f:f + 64], re.S): bad.append((cls.decode(), n))
+    f = img.method(vts[0], rsrc_slot('k%sSlot' % n, src)) if len(vts) == 1 else None
+    if f is None or not re.match(from_source('k%sPattern' % n, name), img.d[f:f + 64], re.S): bad.append((cls.decode(), n))
 print('14. drawing and ammo functions: %d checked, not matching:' % len(want), bad); ok &= not bad
 # The bytes each function removes from the stack, 4 per argument. The pass-through ones end in a jump, so follow it into the
 # texture dictionary's vtable.
@@ -228,6 +230,16 @@ ok &= args == {'SetColor': 4, 'SetTexture': 1, 'ScreenSize': 2, 'DrawPart': 8, '
 glob = re.search(rb'\x8b\x0d(....)\x8b\x15....\xf3\x0f\x59\x41\x1c', cimg.d, re.S).group(1)
 n = len(re.findall(rb'(?:\xa1|\x8b[\x05\x0d\x15\x1d\x25\x2d\x35\x3d])' + re.escape(glob) + rb'.{0,12}?\x83[\x78-\x7f]\x14\x01', cimg.d, re.S))
 print('16. places where Black Mesa compares the player limit with 1:', n); ok &= n >= 10
+
+# The low ammo beep (src/beeps.cpp): Black Mesa ships the sound, and the engine's playvol command is there with no cheat or other flag.
+bms_dir = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), '..')
+tree = open(os.path.join(bms_dir, 'bms_sound_vo_english_dir.vpk'), 'rb').read()
+at = tree.find(b'\0sound/hev_vox\0')
+sound = at >= 0 and b'ammowarning\0' in tree[at:]
+help_text = eva(eng.find(b'Play a sound at a specified volume.\0'))
+playvol = re.findall(rb'\x6a\x00\x6a(.)\x68' + re.escape(struct.pack('<I', help_text)) + rb'\x68....\x68(....)', eng, re.S)
+flags = [f[0] for f, name in playvol if eng[efile(struct.unpack('<I', name)[0]):].startswith(b'playvol\0')]
+print('17. warning sound shipped:', sound, ' playvol command flags:', flags); ok &= sound and flags == [0]
 
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

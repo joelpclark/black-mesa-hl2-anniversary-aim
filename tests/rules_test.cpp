@@ -235,6 +235,14 @@ int main(int argc, char** argv) {
         Expect(c.health.color.g == 208, "reticle: back to yellow above 25 health");
         c.Update(18.2f, 26, 4, 17);
         Expect(c.ammo.flash, "reticle: 4 of 17 rounds warns");
+        for (float t = 18.3f; t < 24.0f; t += 0.01f) c.Update(t, 26, 4, 17);
+        Expect(!c.ammo.flash && c.ammo.color.g == 48, "reticle: the ammo flash ends too, and the curve stays red");
+        c.NewLevel();
+        c.Update(24.1f, 26, 4, 17);
+        Expect(c.ammo.flash && !c.health.flash, "reticle: a warning that still applies flashes again on a new level");
+        c.NewLevel();
+        c.Update(24.2f, 100, 0, 17);
+        Expect(!c.ammo.flash && c.ammo.color.g == 208, "reticle: starting a level with an empty gun doesn't warn, as in HL2");
         Curves one;
         one.Update(1.0f, 100, 0, 1);
         Expect(!one.ammo.flash && one.ammo.empty == 1 && one.ammo.color.g == 208, "reticle: a one-shot gun empties without a warning");
