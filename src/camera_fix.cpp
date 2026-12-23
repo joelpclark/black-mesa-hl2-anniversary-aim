@@ -59,6 +59,12 @@ void __fastcall CameraHook(void* self, void* edx, float frametime, float* viewan
 
 bool CameraFixInstalled() { return g_installed; }
 
+bool GameTime(float* seconds) {
+    if (!g_globalsPtr || !*g_globalsPtr) return false;
+    *seconds = *reinterpret_cast<float*>(*g_globalsPtr + 0x0C);  // CGlobalVarsBase::curtime
+    return true;
+}
+
 bool CameraFixInstall() {
     if (g_installed) return true;
 

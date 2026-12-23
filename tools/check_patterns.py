@@ -109,8 +109,8 @@ def file_to_va(p):
 def va_to_file(a):
     return next((a - sbase - v + r for _, vs, v, rs, r in ssecs if v <= a - sbase < v + min(vs, rs)), None)
 
-def from_source(name):
-    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'bullet_bend.cpp')).read()
+def from_source(name, file='bullet_bend.cpp'):
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', file)).read()
     body = re.search(name + r' = \{(.*?)\};', src, re.S).group(1)
     vals = [int(t, 16) for t in re.findall(r'0x[0-9A-Fa-f]+', re.sub(r'//.*', '', body))]
     return b''.join(b'.' if t == 0x100 else re.escape(bytes([t])) for t in vals)
@@ -173,6 +173,56 @@ cli = open(sys.argv[1], 'rb').read()
 names = ('m_iFOV', 'm_iFOVStart', 'm_flFOVTime', 'm_flFOVRate', 'm_iDefaultFOV')
 counts = [len(re.findall(b'\0' + n.encode() + b'\0', cli)) for n in names]
 print('12. FOV field names in client.dll:', dict(zip(names, counts))); ok &= all(counts)
+
+# --- v0.6 alpha 2: the optional reticle (mirrors src/reticle.cpp). Each drawing function is looked up in its class's
+# vtable and must match, and must take as many arguments as the plugin passes.
+class Image:
+    def __init__(self, path):
+        d = self.d = open(path, 'rb').read()
+        pe = struct.unpack_from('<I', d, 0x3c)[0]
+        self.base = struct.unpack_from('<I', d, pe + 52)[0]
+        at = pe + 24 + struct.unpack_from('<H', d, pe + 20)[0]
+        self.secs = [struct.unpack_from('<IIII', d, at + i * 40 + 8) for i in range(struct.unpack_from('<H', d, pe + 6)[0])]
+    def va(self, p): return next((self.base + v + p - r for _, v, rs, r in self.secs if r <= p < r + rs), None)
+    def at(self, a): return next((a - self.base - v + r for _, v, rs, r in self.secs if v <= a - self.base < v + rs), None)
+    def vtables(self, cls):  # file offsets of the class's main vtable
+        name = self.d.find(b'.?AV' + cls + b'@@\0')
+        if name < 0: return []
+        out = []
+        for m in re.finditer(re.escape(struct.pack('<I', self.va(name - 8))), self.d):
+            loc = m.start() - 12
+            if loc % 4 or self.d[loc:loc + 8] != b'\0' * 8 or not self.va(loc): continue
+            out += [q.start() + 4 for q in re.finditer(re.escape(struct.pack('<I', self.va(loc))), self.d)]
+        return out
+    def method(self, vt, slot): return self.at(struct.unpack_from('<I', self.d, vt + slot * 4)[0])
+
+rsrc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'reticle.cpp')).read()
+rsrc_slot = lambda n: eval(re.search(n + r' = (0x[0-9A-Fa-f]+ / 4|\d+);', rsrc).group(1).replace('/', '//'))
+hits = re.findall(from_source('kDrawPattern', 'reticle.cpp'), text, re.S)
+print('13. crosshair function:', len(hits)); ok &= len(hits) == 1
+
+bin_dir = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), '..', '..', 'bin')
+surf, mats, cimg = Image(os.path.join(bin_dir, 'vguimatsurface.dll')), Image(os.path.join(bin_dir, 'materialsystem.dll')), Image(sys.argv[1])
+want = [(surf, b'CMatSystemSurface', n) for n in ('SetColor', 'SetTextureData', 'SetTexture', 'NewTexture', 'ScreenSize', 'DrawPart', 'GetMaterial')]
+want += [(mats, b'CMaterial_QueueFriendly', 'SetFlag')]
+want += [(cimg, b'C_Weapon_' + w, n) for w in (b'Glock', b'357', b'MP5', b'Shotgun', b'Crossbow', b'RPG', b'Tau', b'Gluon', b'HiveHand', b'Crowbar')
+         for n in ('MaxClip', 'Clip')]
+bad = []
+for img, cls, n in want:
+    vts = img.vtables(cls)
+    f = img.method(vts[0], rsrc_slot('k%sSlot' % n)) if len(vts) == 1 else None
+    if f is None or not re.match(from_source('k%sPattern' % n, 'reticle.cpp'), img.d[f:f + 64], re.S): bad.append((cls.decode(), n))
+print('14. drawing and ammo functions: %d checked, not matching:' % len(want), bad); ok &= not bad
+# The bytes each function removes from the stack, 4 per argument. The pass-through ones end in a jump, so follow it into the
+# texture dictionary's vtable.
+vt, dic = surf.vtables(b'CMatSystemSurface')[0], surf.vtables(b'CTextureDictionary')[0]
+def pops(f):
+    m = re.search(rb'\x5d\xc2(..)', surf.d[f:f + 0x200], re.S)
+    return struct.unpack('<H', m.group(1))[0]
+args = {n: pops(surf.method(vt, rsrc_slot('k%sSlot' % n))) // 4 for n in ('SetColor', 'SetTexture', 'ScreenSize', 'DrawPart')}
+args.update({n: pops(surf.method(dic, s)) // 4 for n, s in (('SetTextureData', 18), ('NewTexture', 0), ('GetMaterial', 11))})
+print('15. arguments each takes:', args)
+ok &= args == {'SetColor': 4, 'SetTexture': 1, 'ScreenSize': 2, 'DrawPart': 8, 'SetTextureData': 6, 'NewTexture': 2, 'GetMaterial': 1}
 
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

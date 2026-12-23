@@ -19,4 +19,7 @@ bool CameraFixInstall();
 void CameraFixRemove();
 bool CameraFixInstalled();
 
+// The game clock in seconds; it stands still while paused. False before the camera function was found.
+bool GameTime(float* seconds);
+
 } // namespace hl2aim

@@ -6,6 +6,7 @@
 #include "../src/aim_limit.h"
 #include "../src/bullet_bend.h"
 #include "../src/camera_fix.h"
+#include "../src/reticle.h"
 #include "../src/scan.h"
 
 #include <windows.h>
@@ -111,6 +112,19 @@ int main(int argc, char** argv) {
     Expect(limit, "the game's weapon limit function now returns HL2's 0.99");
     hl2aim::AimLimitRestore();
     Expect(Text(server) == beforeLimit, "removing the limit restores every byte");
+
+    // The reticle: one 6-byte jump at the end of the crosshair function now goes to the plugin.
+    const std::vector<uint8_t> beforeReticle = Text(client);
+    Expect(hl2aim::ReticleInstall(), "the reticle installs");
+    std::vector<uint8_t> withReticle = Text(client);
+    size_t first = 0, last = 0;
+    for (size_t i = 0; i < withReticle.size(); ++i) {
+        if (withReticle[i] != beforeReticle[i]) { if (!first) first = i; last = i; }
+    }
+    Expect(first && last - first <= 5 && withReticle[first] == 0xE9 && InThisProgram(TargetOf(client.text.begin + first)),
+           "client: only the crosshair jump changed, and it goes to the plugin");
+    hl2aim::ReticleRestore();
+    Expect(Text(client) == beforeReticle, "removing the reticle restores every byte");
 
     hl2aim::BulletBendRestore();
     hl2aim::MagnetismRestore();

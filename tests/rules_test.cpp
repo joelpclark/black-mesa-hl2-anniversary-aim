@@ -7,6 +7,7 @@
 // Build and run: tests\run_tests.cmd
 #include "../src/hl2_rules.h"
 #include "../src/play_stats.h"
+#include "../src/reticle_rules.h"
 
 #include <cmath>
 #include <cstdio>
@@ -178,6 +179,67 @@ int main(int argc, char** argv) {
         char msg[160];
         std::snprintf(msg, sizeof msg, "HL2's recorded pull is %.3f x PullStep over %d frames", k, n);
         Expect(n > 500 && k > 0.95 && k < 1.05, msg);
+    }
+
+    // --- The reticle: positions measured from HL2 at 1080p and 4K, then how the curves behave.
+    {
+        using namespace hl2aim::reticle;
+        Layout l = Place(1920, 1080, false, 1.0);
+        Expect(l.curveWide == 22 && l.curveTall == 63 && l.leftX == 916 && l.rightX == 982 && l.curveY == 509,
+               "reticle at 1080p: curves where HL2 puts them");
+        const int at[5][2] = {{959, 539}, {949, 539}, {969, 539}, {959, 531}, {959, 547}};
+        bool same = true;
+        for (int i = 0; i < 5; ++i) same = same && l.dots[i].x == at[i][0] && l.dots[i].y == at[i][1] && l.dots[i].wide == 1;
+        Expect(same, "reticle at 1080p: five one-pixel dots where HL2 puts them");
+        Layout big = Place(1920, 1080, false, 2.0), uhd = Place(3840, 2160, false, 1.0);
+        Expect(big.curveTall == 126 && big.dots[0].wide == 2 && uhd.curveTall == 126 && uhd.dots[0].wide == 2,
+               "reticle: size 2 at 1080p is as many pixels as HL2 at 4K");
+
+        Layout couch = Place(1920, 1080, true, 1.0);
+        Expect(couch.curveTall == 81 && couch.curveWide == 28 && couch.dots[1].x == 949 && couch.dots[1].wide == 1 &&
+                   Place(2560, 1440, true, 1.0).dots[0].wide == 2 && Place(2560, 1440, false, 1.0).dots[0].wide == 1,
+               "reticle: from Big Picture the curves are 36/28 the size, as in HL2");
+
+        bool fits = true;
+        for (int h : {200, 1080, 1440, 2160, 4320, 16384})
+            for (double size : {0.5, 1.0, 1.5, 2.0, 4.0})
+                for (bool couchMode : {false, true}) {
+                    Layout l2 = Place(h * 16 / 9, h, couchMode, size);
+                    for (const auto& d : l2.dots) fits = fits && d.wide >= 1 && d.wide <= kMaxDot && d.tall <= kMaxDot && d.tall <= l2.curveTall;
+                }
+        Expect(fits, "reticle: every dot size fits in its part of the texture");
+
+        Curves c;
+        c.Update(10.0f, 100, 17, 17);
+        Expect(c.health.empty == 0 && c.ammo.empty == 0 && c.health.color.a == 0x8A && c.ammo.color.g == 208,
+               "reticle: full health and ammo, HL2's yellow");
+        c.Update(10.1f, 60, 17, 17);
+        Expect(Near(static_cast<float>(c.health.empty), 0.4f) && !c.health.flash, "reticle: 60 health is 40% empty");
+        c.Update(10.2f, 60, 0, -1);
+        Expect(c.ammo.empty == 0 && c.ammo.color.g == 208, "reticle: a gun without a magazine shows a full curve");
+        c.Update(11.1f, 60, 0, -1);
+        Expect(c.health.color.a == 0x8A, "reticle: still bright within a second of a change");
+        for (float t = 11.3f; t < 14.0f; t += 0.1f) c.Update(t, 60, 0, -1);
+        Expect(c.health.color.a == 0x8A * 64 / 255, "reticle: a quarter as bright after three quiet seconds");
+        c.Update(14.0f, 25, 0, -1);
+        Expect(c.health.flash && c.health.color.g == 48, "reticle: 25 health flashes red");
+        float end = 0;
+        for (float t = 14.01f; t < 18.0f && end == 0; t += 0.01f) {
+            c.Update(t, 25, 0, -1);
+            if (c.health.hidden) end = t;
+        }
+        Expect(end > 15.2f && end < 15.8f, "reticle: the flash lasts about 1.3 s and ends on a dark moment");
+        c.Update(18.0f, 25, 0, -1);
+        Expect(!c.health.flash && c.health.color.g == 48 && c.health.empty == 0.75, "reticle: then it stays red and pulses");
+        c.Update(18.1f, 26, 0, -1);
+        Expect(c.health.color.g == 208, "reticle: back to yellow above 25 health");
+        c.Update(18.2f, 26, 4, 17);
+        Expect(c.ammo.flash, "reticle: 4 of 17 rounds warns");
+        Curves one;
+        one.Update(1.0f, 100, 0, 1);
+        Expect(!one.ammo.flash && one.ammo.empty == 1 && one.ammo.color.g == 208, "reticle: a one-shot gun empties without a warning");
+        one.Update(0.5f, 100, 1, 1);
+        Expect(one.ammo.empty == 0 && one.ammo.color.a == 0x8A, "reticle: survives the clock starting over on a new level");
     }
 
     // --- ScaleLook: Black Mesa's default setting turns like HL2 (0.025 deg per Steam unit).

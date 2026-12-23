@@ -16,6 +16,7 @@ if not exist build\load\bms\addons mkdir build\load\bms\addons
 if not exist build\load\bms\cfg mkdir build\load\bms\cfg
 copy /y build\package\bms\addons\hl2aim.dll build\load\bms\addons\ >nul || exit /b 1
 copy /y build\package\bms\cfg\hl2aim.cfg build\load\bms\cfg\ >nul || exit /b 1
+copy /y build\package\bms\cfg\hl2aim_reticle.cfg build\load\bms\cfg\ >nul || exit /b 1
 cl /nologo /std:c++17 /O2 /MT /W4 /EHsc /Fobuild\load\ /Febuild\load\load_test.exe tests\load_test.cpp ^
    /link /MACHINE:X86 || exit /b 1
 build\load\load_test.exe "%CD%\build\load\bms"

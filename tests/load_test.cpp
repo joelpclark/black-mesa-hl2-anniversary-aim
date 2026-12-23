@@ -71,6 +71,7 @@ int main(int argc, char** argv) {
     std::string text = ReadAll(log);
     std::printf("--- hl2aim.log\n%s---\n", text.c_str());
     Expect(text.find("loading") != std::string::npos && text.find("Running on") != std::string::npos, "the log is written");
+    Expect(text.find("Reticle: HL2's desktop size x 1.00") != std::string::npos, "the reticle settings are read");
     Expect(text.find("Level test2.") != std::string::npos, "each level is noted");
     Expect(text.find(":\\") == std::string::npos && text.find("Users") == std::string::npos, "the log has no folder paths");
     plugin->Unload();

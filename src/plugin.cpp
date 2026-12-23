@@ -10,6 +10,7 @@
 #include "camera_fix.h"
 #include "log.h"
 #include "play_log.h"
+#include "reticle.h"
 #include "user_config.h"
 #include "version.h"
 
@@ -29,9 +30,11 @@ void TryInstall() {
     if (!hl2aim::MagnetismRemoved()) hl2aim::MagnetismRemoveInstall();
     if (!hl2aim::BulletBendInstalled()) hl2aim::BulletBendInstall();
     if (!hl2aim::AimLimitInstalled()) hl2aim::AimLimitInstall();
+    if (!hl2aim::ReticleInstalled()) hl2aim::ReticleInstall();
 }
 
 void RemoveAll() {
+    hl2aim::ReticleRestore();
     hl2aim::AimLimitRestore();
     hl2aim::BulletBendRestore();
     hl2aim::MagnetismRestore();

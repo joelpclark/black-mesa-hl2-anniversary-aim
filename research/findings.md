@@ -619,7 +619,7 @@ and 14 MP5 shots, all following the rule. One blast is one call to the firing fu
   above 7.23 deg (one of them the 9.8 deg outlier), against 0 of 219 in v0.4.
 - Too few frames of strafing without steering to measure the pull here.
 
-### Zoom and the crossbow (2026-12-22, from code, not measured)
+### Zoom and the crossbow (2026-12-22, HL2's side from code, Black Mesa's measured)
 
 - Bending: HL2's .357 asks for its shot direction with scale 1.0 (`fld1`, 0x1040e600) and its crossbow with scale 0 (`fldz`,
   0x10413100), both through player slot 414. So HL2 doesn't bend crossbow bolts. Black Mesa's crossbow (0x10486250,
@@ -634,4 +634,53 @@ and 14 MP5 shots, all following the rule. One blast is one call to the firing fu
 - Black Mesa's crossbow scope and iron sights share one function (server 0x10492130), which sets the player's FOV
   (0x1012e410). So `m_iFOV` covers both. The client eases into it (0x100ac3d0): `m_iFOVStart` to `m_iFOV` over
   `m_flFOVRate` seconds from `m_flFOVTime`, 3t^2 - 2t^3; `m_iFOV` 0 means `m_iDefaultFOV`.
-- v0.6.0-alpha.2 applies HL2's rule with the player's own `m_iDefaultFOV` as the normal FOV. Not yet checked in the game.
+- v0.6.0-alpha.2 applies HL2's rule with the player's own `m_iDefaultFOV` as the normal FOV.
+- Black Mesa's weapon files give a zoomed FOV of 10 for the crossbow and 55 for the .357. HL2's crossbow uses 20 (server 0x10413b85).
+- Measured in Black Mesa with the plugin, full stick, normal FOV 90 (`tools/zoom.py`, `measurements/zoom_bm_v06.csv`):
+
+  | | FOV | Measured | HL2's rule |
+  |---|---|---|---|
+  | No zoom | 90 | 247.6 deg/s | 247.0 |
+  | .357 sights | 55 | 152.7 deg/s | 150.9 |
+  | Crossbow scope | 10 | 27.7 deg/s | 27.4 |
+
+### HL2's reticle (2026-12-22, from code and fonts)
+
+**HL2** (`hl2_complete` client.dll and `hl2/resource`):
+
+- Two separate parts. The dots are letter `Q` of the "Crosshairs" font (40 px tall below 1600 lines, 80 from 1600, 120 from 3200),
+  drawn by the weapon (0x100ae7d0) in the normal color at full alpha. Every weapon script checked names the same `Q`.
+- The curves are `CHUDQuickInfo` (Paint 0x102220e0, OnThink 0x10221fb0), letters `[ ] { }` of the "QuickInfo" font, 28/480 of the
+  screen height, or 36/480 under the scheme's `$DECK` condition. That condition (vgui2.dll 0x1004d910) is true when the environment
+  has `SteamDeck` or `SteamTenFoot` set to nonzero, or with `-gamepadui`. The mod reads the same two variables and logs them. Which
+  of them a Steam Machine sets isn't known yet. `$DECK` also doubles the dots from 1440 lines instead of 1600. Left at center - 2 widths, right at center + 1 width. `sprites/qi_center` is drawn too, but its used corner is black.
+- Colors: Normal 255 208 64, Caution 255 48 0. Curve alpha 0x8A; when low, 256 - |sin(8t)| x 128.
+- The top (1 - fraction) of a curve is the outline letter, the rest the filled one. Health / 100; clip / max clip; no clip = full.
+- Low: health <= 25, or clip <= 25% if the clip holds more than one. On getting low, the whole curve flashes in Caution, counting 255
+  down at 200/s and ending where the pulse is under 40.
+- Dimming: alpha 64/255 over 2 s once nothing changed for 1 s, back to 255 over 0.5 s. HL2 also hides the curves in suit zoom.
+- Fonts are drawn with `$translucent` + `$additive`, and the glyph sits in both color and alpha. So a pixel adds
+  color x coverage x (alpha x coverage).
+- Windows picks a font size of floor((tall - 0.43) / 0.573) for this font, or round(tall / 0.573) from 148 px up, so the curves are up to a pixel shorter than their box.
+
+**Black Mesa:**
+
+- `CHudCrosshair::Paint` (0x10277710) calls the held weapon's slot 0x5C4, which all 17 weapon classes share (0x10096b00). It ends in
+  `jmp [eax+5CCh]`, the weapon's own drawing. The plugin replaces that jump, so all of Black Mesa's show/hide checks still run.
+- Clip = weapon slot 0x580, max clip = slot 0x520 (weapon data +0x2D8).
+- `VGUI_Surface030`: 14 set color, 34 set texture pixels, 35 set texture, 39 *delete* texture, 40 create texture (two arguments),
+  44 screen size, 106 draw part of a texture, 176 texture's material. Texture edges are pulled in by half a pixel (0x10048440);
+  the plugin asks for (p - 0.5) / (size - 1) to cancel that.
+- A texture made this way has the same material settings as HL2's font page except `$additive`. Material slot 31 sets flag 1 << 7 and
+  recomputes the material.
+
+- Dots of two pixels and up are smoothed, so some columns or rows are dimmer (140, 189 or 225 of 255). The mod uses the same values, and
+  the test requires every dot pixel to match.
+
+**The mod's version** is drawn from circles (`src/reticle_rules.h`); no Valve file is used or shipped. `tests/reticle_test.cpp` draws both
+at five screen sizes. At 1080p with full curves the average difference is 3.5 of 255 per lit pixel, and total light is within 1% at all sizes.
+The worst case, 4K with thin red outlines, is 9.3 of 255: edges about a tenth of a pixel apart.
+
+In the game on Windows at 1080p, the log showed curves of 22x63 from the normal Steam window and 28x81 from Big Picture (`SteamTenFoot` 1),
+as in HL2. The player compared the low warning with HL2 side by side: the whole curve flashes red, then drops to its level, in both.
+Not checked yet: SteamOS, and HL2's Linux version, which may draw its fonts differently.

@@ -28,7 +28,7 @@ camera gets faster as the frame rate drops. No console setting can fix that. See
 | v0.3 | HL2 Enhanced's gentle left/right pull: while you strafe past an enemy, the view turns toward it by up to 18° per second. Nothing happens while standing still. Measured in both games: the strength matches. |
 | v0.4 | HL2's bullet bending: a near miss (within 48 units of the enemy's middle, less with the .357) is turned 90% of the way toward the enemy. Shots aimed straight at an enemy aren't touched. Black Mesa contains this code, but its guns don't use it. Applies to the pistol, .357, MP5 and shotgun. Checked in normal play with all four. |
 | v0.5 | HL2's turn speed is built in: Black Mesa's default look sensitivity now turns as fast as HL2, with nothing to set. Targets are found up to HL2's 8.1° from the crosshair instead of 7.2°, which helps with enemies closer than about 7 m. |
-| v0.6 (alpha) | Zooming in (crossbow scope, .357 iron sights) turns slower in step with the field of view, as in HL2. Adds the weapon cross and a log file. |
+| v0.6 (alpha) | Zooming in (crossbow scope, .357 iron sights) turns slower in step with the field of view, as in HL2. Adds the weapon cross, a log file and, if you want it, [HL2's reticle](#hl2s-reticle-optional). |
 
 It doesn't change any game files. The plugin finds the code it needs in memory when the game starts. If a
 Black Mesa update changes that code, it prints a warning in the console and leaves the game stock.
@@ -63,12 +63,26 @@ Tried on a Steam Machine with Proton 11.0: every part of the mod loaded, and abo
    - `bms/addons/hl2aim.dll`
    - `bms/addons/hl2aim.vdf`
    - `bms/cfg/hl2aim.cfg` (turns on HL2's weapon cross; delete it if you don't want that)
+   - `bms/cfg/hl2aim_reticle.cfg` (turns on [HL2's reticle](#hl2s-reticle-optional); delete it to keep Black Mesa's crosshairs)
 4. Set up the controller (see [Controller layout](#controller-layout)).
 5. Start the game, load a level and turn the camera.
 6. The mod writes `bms/addons/hl2aim.log` every time the game starts. No log means the mod didn't load: check step 1.
 
 The log holds the mod's own messages, the date and time, the Proton version, the level names and a play summary about once a
 minute: frame rate, top turn speed, zoom, and how many shots were bent. It has no personal names or folder paths.
+
+## HL2's reticle (optional)
+
+HL2's five dots on every gun, with a curve on each side: health on the left, ammo on the right. The curves empty from the top,
+turn red at 25% or less, and dim when nothing has changed for a second.
+
+- **Don't want it?** Delete `bms/cfg/hl2aim_reticle.cfg`. Black Mesa's own crosshairs come back.
+- **Same size as HL2.** Like HL2, the curves are larger when you start the game from Big Picture or Gaming Mode.
+- **Still too small on your TV?** Open that file and change `size 1.0` to `1.5` or `2.0` (up to 4). It applies within a second of
+  saving, even while playing.
+
+Black Mesa still decides when a crosshair shows, so it disappears when Black Mesa's would. It no longer turns red over enemies,
+because HL2's doesn't. HL2's low health and ammo beeps aren't included.
 
 ## Controller layout
 
@@ -118,6 +132,12 @@ Offline tests of HL2's aim-assist rules (including a check against HL2's own tar
 
 ```
 tests\run_tests.cmd
+```
+
+Compare the reticle with HL2's own, pixel by pixel (needs HL2 installed):
+
+```
+tests\run_reticle_test.cmd "<Half-Life 2>"
 ```
 
 Load the built plugin outside the game and check its log:
