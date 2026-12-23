@@ -652,8 +652,8 @@ and 14 MP5 shots, all following the rule. One blast is one call to the firing fu
   drawn by the weapon (0x100ae7d0) in the normal color at full alpha. Every weapon script checked names the same `Q`.
 - The curves are `CHUDQuickInfo` (Paint 0x102220e0, OnThink 0x10221fb0), letters `[ ] { }` of the "QuickInfo" font, 28/480 of the
   screen height, or 36/480 under the scheme's `$DECK` condition. That condition (vgui2.dll 0x1004d910) is true when the environment
-  has `SteamDeck` or `SteamTenFoot` set to nonzero, or with `-gamepadui`. The mod reads the same two variables and logs them. Which
-  of them a Steam Machine sets isn't known yet. `$DECK` also doubles the dots from 1440 lines instead of 1600. Left at center - 2 widths, right at center + 1 width. `sprites/qi_center` is drawn too, but its used corner is black.
+  has `SteamDeck` or `SteamTenFoot` set to nonzero, or with `-gamepadui`. The mod reads the same two variables and logs them. In Gaming
+  Mode a Steam Machine sets only `SteamTenFoot`. `$DECK` also doubles the dots from 1440 lines instead of 1600. Left at center - 2 widths, right at center + 1 width. `sprites/qi_center` is drawn too, but its used corner is black.
 - Colors: Normal 255 208 64, Caution 255 48 0. Curve alpha 0x8A; when low, 256 - |sin(8t)| x 128.
 - The top (1 - fraction) of a curve is the outline letter, the rest the filled one. Health / 100; clip / max clip; no clip = full.
 - Low: health <= 25, or clip <= 25% if the clip holds more than one. On getting low, the whole curve flashes in Caution, counting 255
@@ -684,3 +684,32 @@ The worst case, 4K with thin red outlines, is 9.3 of 255: edges about a tenth of
 In the game on Windows at 1080p, the log showed curves of 22x63 from the normal Steam window and 28x81 from Big Picture (`SteamTenFoot` 1),
 as in HL2. The player compared the low warning with HL2 side by side: the whole curve flashes red, then drops to its level, in both.
 Not checked yet: SteamOS, and HL2's Linux version, which may draw its fonts differently.
+
+### Staying out of multiplayer (2026-12-22, checked outside the game only)
+
+- Both sides use `gpGlobals->maxClients` (+0x14), which read 1 in single player. Black Mesa's client compares it with 1 in 18 places the same way.
+- Joining a server: the client's value. Hosting: the player limit the engine hands to the plugin's `ServerActivate`.
+- With a limit above 1, the camera, view pull, firing and crosshair hooks pass every call to the game, and the angle limit goes back to
+  0.9921875. `tests/hooks_test.cpp` checks this on the real game files for all but the crosshair and firing hooks.
+
+### Alpha 2 on a Steam Machine (2026-12-22, from the mod's log)
+
+- Proton 11.0, Gaming Mode, 1920x1080. All parts loaded without warnings in both logged sessions.
+- Reticle: `SteamDeck` 0, `SteamTenFoot` 1, so HL2's Big Picture size: curves 28x81.
+- Fastest stick turn 249 deg/s at 120 fps (HL2 247). The log averages over 0.25 s, so this isn't a full spin test.
+- About 6 minutes of `bm_c2a2a` (On A Rail) and a short visit to `bm_c1a3a`: 145 shots, 38 bent, 68 already on target.
+- Frame rate 108 to 122 fps. The minutes with a frame over 100 ms all started at a level load.
+- Not in these logs: zoom, and the rest of the playthrough. The mod keeps only the last two logs.
+
+### Reticle screenshots from a Steam Machine (2026-12-22)
+
+Gaming Mode, HL2 at 3840x2160 and Black Mesa with alpha 2 at 1920x1080, Steam screenshots (JPEG). The mod's own shapes were fitted to the
+pixels, trying heights within 5 px and shifts within 4 px of the rule.
+
+- Black Mesa: the best fit is exactly the rule, no shift: 28x81, ammo 14 of 17 with 14 empty rows. The dots are single pixels where expected.
+- HL2: the best heights are 162 (left) and 161 (right); the rule says 162, twice Black Mesa's 81.
+- HL2's parts sit slightly off the Windows rule: left curve 2 px right, right curve 1 px left and 1 px down, dots 1 px lower and about
+  half a pixel further right, with a softer edge. These are 4K pixels.
+- Compared on the same TV (Black Mesa's pixels count double), the parts are at most about 2 pixels apart at 4K, or 1 at 1080p.
+- Curve strength, blended in linear light: 0.52 to 0.56 in both games; 0x8A / 255 is 0.54.
+- Not known: where this HL2 puts its parts at 1080p.

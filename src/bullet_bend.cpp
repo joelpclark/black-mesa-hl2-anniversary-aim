@@ -4,6 +4,7 @@
 #include "debug_state.h"
 #include "hl2_rules.h"
 #include "log.h"
+#include "multiplayer.h"
 #include "play_log.h"
 #include "scan.h"
 
@@ -97,7 +98,7 @@ bool BendShot(void* shooter, const float* position, const float* angles, float o
 
 int __cdecl FireHook(void* shooter, const float* position, const float* angles, int type, int mode, uint32_t extra) {
     float bent[3];
-    if (shooter && position && angles && ControllerActive() && IsPlayer(shooter)) {
+    if (shooter && position && angles && !Multiplayer() && ControllerActive() && IsPlayer(shooter)) {
         const float* aimed = angles;
         bool bend = BendShot(shooter, position, angles, bent);
         PlayLogShot(bend, hl2aim_debug.onTarget != 0);

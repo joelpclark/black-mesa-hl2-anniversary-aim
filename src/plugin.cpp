@@ -9,6 +9,7 @@
 #include "bullet_bend.h"
 #include "camera_fix.h"
 #include "log.h"
+#include "multiplayer.h"
 #include "play_log.h"
 #include "reticle.h"
 #include "user_config.h"
@@ -67,7 +68,9 @@ public:
         hl2aim::LogFileOnly("Level %s.", mapName ? mapName : "?");
         hl2aim::UserConfigRunOnce();
     }
-    virtual void ServerActivate(edict_t* /*edicts*/, int /*edictCount*/, int /*clientMax*/) {}
+    virtual void ServerActivate(edict_t* /*edicts*/, int /*edictCount*/, int clientMax) {
+        hl2aim::ServerPlayerLimit(clientMax);
+    }
     virtual void GameFrame(bool /*simulating*/) {}
     virtual void LevelShutdown() { hl2aim::PlayLogFlush(); }
     virtual void ClientActive(edict_t* /*entity*/) {}

@@ -224,5 +224,10 @@ args.update({n: pops(surf.method(dic, s)) // 4 for n, s in (('SetTextureData', 1
 print('15. arguments each takes:', args)
 ok &= args == {'SetColor': 4, 'SetTexture': 1, 'ScreenSize': 2, 'DrawPart': 8, 'SetTextureData': 6, 'NewTexture': 2, 'GetMaterial': 1}
 
+# The player limit the mod reads to stay out of multiplayer: Black Mesa's client compares the same value with 1 itself.
+glob = re.search(rb'\x8b\x0d(....)\x8b\x15....\xf3\x0f\x59\x41\x1c', cimg.d, re.S).group(1)
+n = len(re.findall(rb'(?:\xa1|\x8b[\x05\x0d\x15\x1d\x25\x2d\x35\x3d])' + re.escape(glob) + rb'.{0,12}?\x83[\x78-\x7f]\x14\x01', cimg.d, re.S))
+print('16. places where Black Mesa compares the player limit with 1:', n); ok &= n >= 10
+
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

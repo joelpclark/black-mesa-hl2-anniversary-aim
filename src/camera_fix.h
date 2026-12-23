@@ -19,6 +19,9 @@ bool CameraFixInstall();
 void CameraFixRemove();
 bool CameraFixInstalled();
 
+// How many players the current game allows; 1 in single player. 0 before the camera function was found.
+int ClientPlayerLimit();
+
 // The game clock in seconds; it stands still while paused. False before the camera function was found.
 bool GameTime(float* seconds);
 

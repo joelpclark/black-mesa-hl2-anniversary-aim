@@ -1,0 +1,72 @@
+# How it works
+
+A summary of what the mod changes, how closely it matches Half-Life 2's 20th Anniversary Update, and where it differs. The full
+analysis, with code addresses and recordings, is in the [research notes](../research/findings.md).
+
+## The problem it fixes
+
+Same Steam Input layout in both games (right stick on Camera, Joystick Mouse, Wide curve, sensitivity 606), stick held fully right:
+
+| Game | Turn speed |
+|---|---|
+| HL2 Anniversary | 247°/s, at any frame rate |
+| Black Mesa (look sensitivity 1.6) | 250°/s × (1 + 64 ÷ fps): about 500°/s at 60 fps, 370°/s at 135 fps |
+
+Black Mesa applies each Steam Input camera movement once per frame **and** again on every game tick, so the camera gets faster as the frame
+rate drops. No setting can fix that.
+
+## How it's built
+
+It's a Source engine plugin that the game loads from `bms/addons`. It doesn't change any game files. When the game starts, it finds the code
+it needs in memory and checks that it looks exactly as expected. If something doesn't match, it writes a warning to the log and leaves that
+part of the game alone.
+
+In a multiplayer game, hosted or joined, every part steps aside and Black Mesa runs its own code.
+
+## What it changes
+
+| Part | Change | Checked against HL2 |
+|---|---|---|
+| Camera | Steam Input movement is applied once per frame, at HL2's speed with Black Mesa's default sensitivity (0.85). | 248°/s measured, HL2 247°/s |
+| View pull | Black Mesa's constant pull toward enemies is removed. | |
+| Slowdown | The camera slows down near an enemy by HL2's rules: a 48-unit radius around the body, updated every 0.1 s. | Measured in both games |
+| Strafe pull | While you strafe past an enemy, the view turns toward it by up to 18° per second. Nothing happens while you stand still. | Measured in both games |
+| Bullet bending | A near miss is turned 90% of the way toward the enemy. Shots aimed straight at an enemy aren't touched. Pistol, .357, MP5 and shotgun. | From HL2's code, checked in play with all four guns |
+| Target angle | Targets are found up to 8.1° from the crosshair instead of 7.2°, which helps with close enemies. | From HL2's code |
+| Zoom | Turning slows down in step with the field of view. | 27.7°/s with the crossbow and 152.7°/s with the .357, HL2's rule gives 27.4 and 150.9 |
+| Reticle | HL2's size, position, colors and low warnings, drawn from our own shapes. No Valve file is used. | Dots match in every pixel, curves are slightly different at the edges |
+
+The reticle was built from HL2's Windows version. Screenshots from a Steam Machine (HL2 at 4K, Black Mesa at 1080p) match in size and brightness, with parts placed up to about one 1080p pixel apart.
+
+The numbers were measured on Windows. On a Steam Machine (Proton 11.0, 1080p, 120 fps) the mod's own log showed a top turn speed of 249°/s.
+
+## Where it differs from HL2 on purpose
+
+- **Hard keeps aim assist.** HL2 turns aim assist off on Hard. The mod leaves it on at every difficulty. To play without it, set
+  `sk_autoaim_enabled 0` in the console.
+- **The slowdown always acts like HL2 at 60 fps.** HL2's slowdown depends on frame rate: turns faster than 3.5° per frame aren't slowed, which
+  is 210°/s at 60 fps but over 500°/s at 144 fps. The mod behaves like 60 fps at any frame rate.
+- **Black Mesa decides when a crosshair shows**, so the reticle disappears when Black Mesa's would. HL2's low health and ammo beeps aren't
+  included, and the reticle doesn't turn red over enemies, because HL2's doesn't.
+
+## Known small difference
+
+- **Recoil during long bursts.** When deciding whether you're aiming straight at an enemy, Black Mesa's code ignores the recoil its own guns
+  add. HL2 has no separate recoil value, so a long burst can be corrected a little differently.
+
+## Version history
+
+| Version | Added |
+|---|---|
+| v0.1 | Camera applied once per frame |
+| v0.2 | View pull removed, HL2's slowdown |
+| v0.3 | HL2's strafe pull |
+| v0.4 | HL2's bullet bending |
+| v0.5 | HL2's turn speed built in, HL2's target angle |
+| v0.6 | Zoom, reticle, weapon cross, log file, off in multiplayer |
+
+## What the log holds
+
+`bms/addons/hl2aim.log` has the mod's own messages, the date and time, the Windows or Proton version, level names, and a play summary about
+once a minute: frame rate, top turn speed, zoom, and how many shots were bent. It has no personal names or folder paths. The previous log is
+kept as `hl2aim_previous.log`.

@@ -37,6 +37,7 @@ struct Plugin {  // the first methods of IServerPluginCallbacks, in order
     virtual void UnPause() = 0;
     virtual const char* GetPluginDescription() = 0;
     virtual void LevelInit(const char* map) = 0;
+    virtual void ServerActivate(void* edicts, int edictCount, int playerLimit) = 0;
 };
 
 int main(int argc, char** argv) {
@@ -65,6 +66,12 @@ int main(int argc, char** argv) {
     Expect(plugin->Load(reinterpret_cast<void*>(&EngineFactory), nullptr), "Load succeeds");
     Expect(g_commands.empty(), "no command is run at startup");
     plugin->LevelInit("test");
+    plugin->ServerActivate(nullptr, 0, 1);
+    Expect(ReadAll(log).find("the mod is off") == std::string::npos, "single player: the mod stays on");
+    plugin->ServerActivate(nullptr, 0, 16);
+    Expect(ReadAll(log).find("Multiplayer: the mod is off.") != std::string::npos, "a 16-player game: the mod is off");
+    plugin->ServerActivate(nullptr, 0, 1);
+    Expect(ReadAll(log).find("Single player: the mod is on again.") != std::string::npos, "back in single player: on again");
     plugin->LevelInit("test2");
     Expect(g_commands.size() == 1 && g_commands[0] == "exec hl2aim.cfg\n", "hl2aim.cfg is run once, on the first map");
 

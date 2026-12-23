@@ -2,6 +2,7 @@
 
 #include "camera_fix.h"
 #include "log.h"
+#include "multiplayer.h"
 #include "netvars.h"
 #include "reticle_rules.h"
 #include "scan.h"
@@ -293,7 +294,7 @@ int ReadHealth() {
 
 void __fastcall DrawHook(void* weapon, void* edx) {
     if (GetTickCount64() >= g_nextFileCheck) CheckFile();
-    if (!g_wanted || !SurfaceReady() || !PrepareTexture()) {
+    if (Multiplayer() || !g_wanted || !SurfaceReady() || !PrepareTexture()) {
         Method<DrawFn>(weapon, kDrawSlot)(weapon, edx);  // Black Mesa's own crosshair
         return;
     }
