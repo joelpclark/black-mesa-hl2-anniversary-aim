@@ -90,14 +90,16 @@ std::vector<uint8_t*> FindPatternAll(const Module& m, const std::vector<int>& pa
     return out;
 }
 
-bool WriteCode32(uint8_t* at, uint32_t value) {
+bool WriteCode(uint8_t* at, const void* bytes, size_t len) {
     DWORD old;
-    if (!VirtualProtect(at, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(at, &value, 4);
-    VirtualProtect(at, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), at, 4);
+    if (!VirtualProtect(at, len, PAGE_EXECUTE_READWRITE, &old)) return false;
+    std::memcpy(at, bytes, len);
+    VirtualProtect(at, len, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, len);
     return true;
 }
+
+bool WriteCode32(uint8_t* at, uint32_t value) { return WriteCode(at, &value, 4); }
 
 bool WriteRel32(uint8_t* callSite, int32_t rel) { return WriteCode32(callSite + 1, static_cast<uint32_t>(rel)); }
 

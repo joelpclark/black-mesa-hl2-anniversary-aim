@@ -9,6 +9,9 @@
 #include "bullet_bend.h"
 #include "camera_fix.h"
 #include "log.h"
+#include "play_log.h"
+#include "reticle.h"
+#include "user_config.h"
 #include "version.h"
 
 #include <windows.h>
@@ -16,7 +19,7 @@
 
 namespace {
 
-using CreateInterfaceFn = void*(__cdecl*)(const char* name, int* returnCode);
+using hl2aim::CreateInterfaceFn;
 enum PluginResult { PLUGIN_CONTINUE = 0, PLUGIN_OVERRIDE, PLUGIN_STOP };
 
 struct edict_t;
@@ -27,9 +30,11 @@ void TryInstall() {
     if (!hl2aim::MagnetismRemoved()) hl2aim::MagnetismRemoveInstall();
     if (!hl2aim::BulletBendInstalled()) hl2aim::BulletBendInstall();
     if (!hl2aim::AimLimitInstalled()) hl2aim::AimLimitInstall();
+    if (!hl2aim::ReticleInstalled()) hl2aim::ReticleInstall();
 }
 
 void RemoveAll() {
+    hl2aim::ReticleRestore();
     hl2aim::AimLimitRestore();
     hl2aim::BulletBendRestore();
     hl2aim::MagnetismRestore();
@@ -38,20 +43,33 @@ void RemoveAll() {
 
 class Plugin {
 public:
-    virtual bool Load(CreateInterfaceFn /*interfaceFactory*/, CreateInterfaceFn /*gameServerFactory*/) {
+    virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn /*gameServerFactory*/) {
         hl2aim::LogInit();
         hl2aim::Log("%s v%s loading.", HL2AIM_NAME, HL2AIM_VERSION);
+        hl2aim::LogSystem();
+        hl2aim::UserConfigInit(interfaceFactory);
         TryInstall();  // client.dll may not be loaded yet; LevelInit retries
         return true;
     }
-    virtual void Unload() { RemoveAll(); }
+    virtual void Unload() {
+        hl2aim::PlayLogFlush();
+        RemoveAll();
+    }
     virtual void Pause() { RemoveAll(); }
     virtual void UnPause() { TryInstall(); }
     virtual const char* GetPluginDescription() { return HL2AIM_NAME " v" HL2AIM_VERSION; }
-    virtual void LevelInit(const char* /*mapName*/) { TryInstall(); }
+    virtual void LevelInit(const char* mapName) {
+        TryInstall();
+        if (!m_levelSeen) {
+            for (const char* name : {"engine.dll", "client.dll", "server.dll"}) hl2aim::LogModule(name);
+            m_levelSeen = true;
+        }
+        hl2aim::LogFileOnly("Level %s.", mapName ? mapName : "?");
+        hl2aim::UserConfigRunOnce();
+    }
     virtual void ServerActivate(edict_t* /*edicts*/, int /*edictCount*/, int /*clientMax*/) {}
     virtual void GameFrame(bool /*simulating*/) {}
-    virtual void LevelShutdown() {}
+    virtual void LevelShutdown() { hl2aim::PlayLogFlush(); }
     virtual void ClientActive(edict_t* /*entity*/) {}
     virtual void ClientDisconnect(edict_t* /*entity*/) {}
     virtual void ClientPutInServer(edict_t* /*entity*/, const char* /*playerName*/) {}
@@ -69,6 +87,9 @@ public:
                                           const char* /*cvarName*/, const char* /*cvarValue*/) {}
     virtual void OnEdictAllocated(edict_t* /*edict*/) {}
     virtual void OnEdictFreed(const edict_t* /*edict*/) {}
+
+private:
+    bool m_levelSeen = false;
 };
 
 Plugin g_plugin;

@@ -4,6 +4,7 @@
 #include "hl2_rules.h"
 #include "log.h"
 #include "netvars.h"
+#include "play_log.h"
 #include "scan.h"
 
 #include <windows.h>
@@ -51,10 +52,16 @@ struct PlayerOffsets {
     int activeWeapon = -1;    // m_hActiveWeapon (EHANDLE)
     int velocity = -1;        // m_vecVelocity[0..2]
     int vehicle = -1;         // m_hVehicle (EHANDLE)
+    int fov = -1;             // m_iFOV: 0, or what the scope or iron sights ask for
+    int fovStart = -1;        // m_iFOVStart
+    int fovTime = -1;         // m_flFOVTime
+    int fovRate = -1;         // m_Local.m_flFOVRate
+    int normalFov = -1;       // m_iDefaultFOV
     bool ok() const {
         return onTarget >= 0 && aimTarget >= 0 && aimPoint >= 0 && origin >= 0 && viewOffset >= 0 &&
                activeWeapon >= 0 && velocity >= 0 && vehicle >= 0;
     }
+    bool zoomOk() const { return fov >= 0 && fovStart >= 0 && fovTime >= 0 && fovRate >= 0 && normalFov >= 0; }
 };
 
 struct ClassOrigin {
@@ -109,6 +116,11 @@ bool ResolvePlayer(ClientClass* cls) {
     o.activeWeapon = NetvarOffset(cls, "m_hActiveWeapon");
     o.velocity = NetvarOffset(cls, "m_vecVelocity[0]");
     o.vehicle = NetvarOffset(cls, "m_hVehicle");
+    o.fov = NetvarOffset(cls, "m_iFOV");
+    o.fovStart = NetvarOffset(cls, "m_iFOVStart");
+    o.fovTime = NetvarOffset(cls, "m_flFOVTime");
+    o.fovRate = NetvarOffset(cls, "m_flFOVRate");
+    o.normalFov = NetvarOffset(cls, "m_iDefaultFOV");
     g_player = o;
     if (!o.ok()) {
         LogWarn("Aim assist: player fields not found in %s (onTarget %d, target %d, point %d, origin %d, "
@@ -124,8 +136,25 @@ bool ResolvePlayer(ClientClass* cls) {
             "origin +0x%X, viewOffset +0x%X, weapon +0x%X, velocity +0x%X, vehicle +0x%X).",
             cls->networkName ? cls->networkName : "?", o.onTarget, o.aimTarget, o.aimPoint, o.origin,
             o.viewOffset, o.activeWeapon, o.velocity, o.vehicle);
+        if (o.zoomOk()) {
+            Log("Zoom: HL2's slower turning active (fov +0x%X, start +0x%X, time +0x%X, rate +0x%X, normal +0x%X).",
+                o.fov, o.fovStart, o.fovTime, o.fovRate, o.normalFov);
+        } else {
+            LogWarn("Zoom: field of view not found (fov %d, start %d, time %d, rate %d, normal %d). Zoomed turning left "
+                    "at full speed.", o.fov, o.fovStart, o.fovTime, o.fovRate, o.normalFov);
+        }
     }
     return true;
+}
+
+// HL2's zoom factor for the crossbow scope and iron sights; both set the player's FOV.
+float Zoom(uint8_t* player, float curtime) {
+    if (!g_player.zoomOk()) return 1.0f;
+    int normal = Read<int>(player, g_player.normalFov);
+    float fov = hl2::CurrentFov(Read<int>(player, g_player.fov), Read<int>(player, g_player.fovStart),
+                                curtime - Read<float>(player, g_player.fovTime),
+                                Read<float>(player, g_player.fovRate), normal);
+    return hl2::ZoomFactor(fov, normal);
 }
 
 Vec3 EyePosition(uint8_t* player) {
@@ -302,14 +331,17 @@ void AimAssistApply(const float before[3], float* viewangles, float realtime, fl
         std::memcpy(hl2aim_debug.aimPoint, &g_aimPoint, sizeof g_aimPoint);
         g_nextGate = curtime + hl2::kGateInterval;
     }
+    float zoom = Zoom(player, curtime);
+    PlayLogFrame(dt, viewangles[1] - before[1], g_gate, zoom);
     if (!g_gate) {
         g_lastTarget = kNoHandle;
+        for (int axis = 0; axis < 2; ++axis) viewangles[axis] = before[axis] + (viewangles[axis] - before[axis]) * zoom;
         return;
     }
 
     // HL2's threshold and speed term use one frame's movement, and HL2 ran at 60 fps on the Steam Deck.
     // Express this frame's movement as the movement a 60 fps frame would have had at the same turn rate,
-    // so the slowdown is the same at any Black Mesa frame rate.
+    // so the slowdown is the same at any Black Mesa frame rate. As in HL2, zoom doesn't count toward the threshold.
     float slowDt = (dt <= 0.0f || dt > 0.25f) ? kReferenceFrameTime : dt;
     float toReference = kReferenceFrameTime / slowDt;
     float distSqr = TargetDistSqr(player, target);
@@ -317,7 +349,7 @@ void AimAssistApply(const float before[3], float* viewangles, float realtime, fl
         float delta = viewangles[axis] - before[axis];
         if (delta == 0.0f) continue;
         float in = std::fabs(delta) * toReference * hl2::kInputPerDegree;
-        viewangles[axis] = before[axis] + delta * hl2::SlowdownFactor(in, distSqr);
+        viewangles[axis] = before[axis] + delta * hl2::SlowdownFactor(in, distSqr) * zoom;
     }
     if (target && handle == g_gateTarget && !paused) StrafePull(player, target, handle, before, viewangles, dt);
 }

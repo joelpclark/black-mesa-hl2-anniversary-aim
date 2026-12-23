@@ -3,8 +3,11 @@
 //  2. WithinGate against HL2's own target flag, recorded live (research/measurements/aimgate_hl2_barrel_*.csv):
 //     with HL2's radius for props (24) the rule must reproduce the recorded flag.
 //  3. PullStep against HL2's recorded strafe pull (strafe_hl2_barrel_60fps.csv).
+//  4. The zoom rule and the log's play summary.
 // Build and run: tests\run_tests.cmd
 #include "../src/hl2_rules.h"
+#include "../src/play_stats.h"
+#include "../src/reticle_rules.h"
 
 #include <cmath>
 #include <cstdio>
@@ -178,6 +181,67 @@ int main(int argc, char** argv) {
         Expect(n > 500 && k > 0.95 && k < 1.05, msg);
     }
 
+    // --- The reticle: positions measured from HL2 at 1080p and 4K, then how the curves behave.
+    {
+        using namespace hl2aim::reticle;
+        Layout l = Place(1920, 1080, false, 1.0);
+        Expect(l.curveWide == 22 && l.curveTall == 63 && l.leftX == 916 && l.rightX == 982 && l.curveY == 509,
+               "reticle at 1080p: curves where HL2 puts them");
+        const int at[5][2] = {{959, 539}, {949, 539}, {969, 539}, {959, 531}, {959, 547}};
+        bool same = true;
+        for (int i = 0; i < 5; ++i) same = same && l.dots[i].x == at[i][0] && l.dots[i].y == at[i][1] && l.dots[i].wide == 1;
+        Expect(same, "reticle at 1080p: five one-pixel dots where HL2 puts them");
+        Layout big = Place(1920, 1080, false, 2.0), uhd = Place(3840, 2160, false, 1.0);
+        Expect(big.curveTall == 126 && big.dots[0].wide == 2 && uhd.curveTall == 126 && uhd.dots[0].wide == 2,
+               "reticle: size 2 at 1080p is as many pixels as HL2 at 4K");
+
+        Layout couch = Place(1920, 1080, true, 1.0);
+        Expect(couch.curveTall == 81 && couch.curveWide == 28 && couch.dots[1].x == 949 && couch.dots[1].wide == 1 &&
+                   Place(2560, 1440, true, 1.0).dots[0].wide == 2 && Place(2560, 1440, false, 1.0).dots[0].wide == 1,
+               "reticle: from Big Picture the curves are 36/28 the size, as in HL2");
+
+        bool fits = true;
+        for (int h : {200, 1080, 1440, 2160, 4320, 16384})
+            for (double size : {0.5, 1.0, 1.5, 2.0, 4.0})
+                for (bool couchMode : {false, true}) {
+                    Layout l2 = Place(h * 16 / 9, h, couchMode, size);
+                    for (const auto& d : l2.dots) fits = fits && d.wide >= 1 && d.wide <= kMaxDot && d.tall <= kMaxDot && d.tall <= l2.curveTall;
+                }
+        Expect(fits, "reticle: every dot size fits in its part of the texture");
+
+        Curves c;
+        c.Update(10.0f, 100, 17, 17);
+        Expect(c.health.empty == 0 && c.ammo.empty == 0 && c.health.color.a == 0x8A && c.ammo.color.g == 208,
+               "reticle: full health and ammo, HL2's yellow");
+        c.Update(10.1f, 60, 17, 17);
+        Expect(Near(static_cast<float>(c.health.empty), 0.4f) && !c.health.flash, "reticle: 60 health is 40% empty");
+        c.Update(10.2f, 60, 0, -1);
+        Expect(c.ammo.empty == 0 && c.ammo.color.g == 208, "reticle: a gun without a magazine shows a full curve");
+        c.Update(11.1f, 60, 0, -1);
+        Expect(c.health.color.a == 0x8A, "reticle: still bright within a second of a change");
+        for (float t = 11.3f; t < 14.0f; t += 0.1f) c.Update(t, 60, 0, -1);
+        Expect(c.health.color.a == 0x8A * 64 / 255, "reticle: a quarter as bright after three quiet seconds");
+        c.Update(14.0f, 25, 0, -1);
+        Expect(c.health.flash && c.health.color.g == 48, "reticle: 25 health flashes red");
+        float end = 0;
+        for (float t = 14.01f; t < 18.0f && end == 0; t += 0.01f) {
+            c.Update(t, 25, 0, -1);
+            if (c.health.hidden) end = t;
+        }
+        Expect(end > 15.2f && end < 15.8f, "reticle: the flash lasts about 1.3 s and ends on a dark moment");
+        c.Update(18.0f, 25, 0, -1);
+        Expect(!c.health.flash && c.health.color.g == 48 && c.health.empty == 0.75, "reticle: then it stays red and pulses");
+        c.Update(18.1f, 26, 0, -1);
+        Expect(c.health.color.g == 208, "reticle: back to yellow above 25 health");
+        c.Update(18.2f, 26, 4, 17);
+        Expect(c.ammo.flash, "reticle: 4 of 17 rounds warns");
+        Curves one;
+        one.Update(1.0f, 100, 0, 1);
+        Expect(!one.ammo.flash && one.ammo.empty == 1 && one.ammo.color.g == 208, "reticle: a one-shot gun empties without a warning");
+        one.Update(0.5f, 100, 1, 1);
+        Expect(one.ammo.empty == 0 && one.ammo.color.a == 0x8A, "reticle: survives the clock starting over on a new level");
+    }
+
     // --- ScaleLook: Black Mesa's default setting turns like HL2 (0.025 deg per Steam unit).
     {
         const float bm = 0.85f / 64.0f;  // what the game turned per unit at its default
@@ -195,6 +259,35 @@ int main(int argc, char** argv) {
         float still[2] = {5.0f, 6.0f}, s0[2] = {5.0f, 6.0f};
         ScaleLook(s0, still);
         Expect(still[0] == 5.0f && still[1] == 6.0f, "stick at rest: no movement");
+    }
+
+    // --- Zoom: turn speed follows the field of view.
+    {
+        Expect(ZoomFactor(90.0f, 90) == 1.0f && ZoomFactor(75.0f, 75) == 1.0f, "not zoomed: full turn speed at any chosen FOV");
+        Expect(Near(ZoomFactor(20.0f, 75), 20.0f / 75.0f), "zoomed to 20 of 75: 27% turn speed, HL2's formula");
+        Expect(Near(ZoomFactor(20.9f, 75), 20.0f / 75.0f), "whole degrees, like HL2");
+        Expect(ZoomFactor(20.0f, 0) == 1.0f && ZoomFactor(0.0f, 75) == 1.0f, "missing values: no change");
+        Expect(CurrentFov(0, 90, 5.0f, 0.3f, 90) == 90.0f, "no zoom asked for: the normal FOV");
+        Expect(CurrentFov(20, 90, 0.0f, 0.3f, 90) == 90.0f, "zoom starts from the old FOV");
+        Expect(Near(CurrentFov(20, 90, 0.15f, 0.3f, 90), 55.0f, 1e-3f), "halfway in time, halfway zoomed");
+        Expect(CurrentFov(20, 90, 0.3f, 0.3f, 90) == 20.0f && CurrentFov(20, 90, 0.0f, 0.0f, 90) == 20.0f, "then fully zoomed, at once without easing");
+        Expect(Near(CurrentFov(0, 20, 0.15f, 0.3f, 90), 55.0f, 1e-3f), "zooming out eases back");
+    }
+
+    // --- The play summary in hl2aim.log.
+    {
+        hl2aim::PlayStats s;
+        s.Frame(30.0f, 90.0f, true, 0.2f);  // a loading screen
+        Expect(s.frames == 0 && s.minZoom == 1.0f, "gaps over a second aren't counted as play");
+        for (int i = 0; i < 1200; ++i) s.Frame(1.0f / 120.0f, i < 600 ? 247.0f / 120.0f : 0.0f, i >= 900, i == 1000 ? 0.25f : 1.0f);
+        Expect(Near(s.topTurn, 247.0f, 0.5f), "a steady 247 deg/s turn is reported as 247");
+        s.Frame(0.08f, 0.0f, false, 1.0f);
+        for (int i = 0; i < 5; ++i) s.Shot(i < 2, i < 4);
+        char line[320];
+        s.Format(line, sizeof line);
+        std::printf("      %s\n", line);
+        Expect(std::string(line) == "Play 10 s: 119 fps, longest frame 80 ms, 1 over 50 ms | top turn 247 deg/s, zoomed to 25% | "
+                                    "slowed by enemies 25% of the time | 5 shots: 2 bent, 2 already on target", "the summary line");
     }
 
     std::printf(g_failures ? "\n%d FAILED\n" : "\nALL TESTS PASS\n", g_failures);

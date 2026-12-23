@@ -7,6 +7,7 @@
 //    zone than HL2. So the plugin applies HL2's own rule to that candidate every 0.1 s and, while it holds,
 //    scales the Steam Input camera movement by HL2's slowdown factor.
 // 3. While the target is flagged and the player strafes, HL2 also turns the view gently toward it.
+// 4. Zoomed in (crossbow scope, iron sights), HL2 turns slower in step with the field of view, target or not.
 #pragma once
 
 namespace hl2aim {
@@ -15,7 +16,7 @@ bool MagnetismRemoveInstall();  // true once Black Mesa's pull is disabled
 void MagnetismRestore();
 bool MagnetismRemoved();
 
-// Slowdown, then strafe pull. Called by the camera fix around the original camera function, once per frame.
+// Slowdown and zoom, then strafe pull. Called by the camera fix around the original camera function, once per frame.
 // Black Mesa only runs that function while a Steam Input controller is active.
 // before: view angles (pitch, yaw, roll) before the camera moved them; viewangles: after, modified in place.
 // realtime/curtime: client gpGlobals values.
