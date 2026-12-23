@@ -691,7 +691,7 @@ Not checked yet: SteamOS, and HL2's Linux version, which may draw its fonts diff
 - Joining a server: the client's value. Hosting: the player limit the engine hands to the plugin's `ServerActivate`.
 - With a limit above 1, the camera, view pull, firing and crosshair hooks pass every call to the game, and the angle limit goes back to
   0.9921875. `tests/hooks_test.cpp` checks this on the real game files for all but the crosshair and firing hooks.
-- In the game on Windows, the mod stayed on through four loads in single player (2026-12-23). A real multiplayer game hasn't been tried.
+- In the game on Windows, the mod stayed on through four loads in single player (2026-12-23). In a hosted match on dm_crossfire (4 player limit), it turned off as the match loaded and came back on after disconnecting. Joining someone else's server hasn't been tried.
 
 ### Alpha 2 on a Steam Machine (2026-12-22, from the mod's log)
 
