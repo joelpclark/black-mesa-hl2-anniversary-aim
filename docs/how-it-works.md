@@ -37,9 +37,11 @@ In a multiplayer game, hosted or joined, every part steps aside and Black Mesa r
 | Reticle | HL2's size, position, colors and low warnings, drawn from our own shapes. No Valve file is used. | Dots match in every pixel, curves are slightly different at the edges |
 | Low ammo beep | Plays when the ammo curve starts to flash red, by HL2's rule. The sound is Black Mesa's own `ammowarning.wav`, turned down to HL2's loudness. | Rule from HL2's code. Both sounds are three quick pulses, 0.24 s against HL2's 0.28 s |
 
-The reticle was built from HL2's Windows version. Screenshots from a Steam Machine (HL2 at 4K, Black Mesa at 1080p) match in size and brightness, with parts placed up to about one 1080p pixel apart.
+The reticle was built from HL2's Windows version. In screenshots from a Steam Machine, it matches HL2 in size and brightness. At 1080p, HL2's
+curves are exactly where the mod draws them, and its dots are one pixel lower. At 4K, HL2's parts are one or two pixels off.
 
-The numbers were measured on Windows. On a Steam Machine (Proton 11.0, 1080p, 120 fps) the mod's own log showed a top turn speed of 249°/s.
+The numbers were measured on Windows. On a Steam Machine (Proton 11.0), the mod's own log showed a top turn speed of 250°/s, both at 1080p
+(120 fps) and at 4K (61 to 99 fps).
 
 ## Where it differs from HL2 on purpose
 
