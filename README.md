@@ -42,7 +42,8 @@ With Steam running, paste this into your browser's address bar to get the layout
 steam://controllerconfig/362890/3861349686
 ```
 
-You can also find it under Black Mesa's Community Layouts as **HL2 Anniversary Aim (requires mod)**. It's made for the new Steam Controller:
+If Steam does nothing or shows your current layout, close that window and try the link again. You can also find the layout under Black Mesa's
+Community Layouts as **HL2 Anniversary Aim (requires mod)**. It's made for the new Steam Controller:
 
 - **Sprint:** click the left stick once to sprint until you let go of it. LB/L1 also sprints, like HL2.
 - **Quick save and load:** the touch menu on the left trackpad.

@@ -713,7 +713,29 @@ pixels, trying heights within 5 px and shifts within 4 px of the rule.
   half a pixel further right, with a softer edge. These are 4K pixels.
 - Compared on the same TV (Black Mesa's pixels count double), the parts are at most about 2 pixels apart at 4K, or 1 at 1080p.
 - Curve strength, blended in linear light: 0.52 to 0.56 in both games; 0x8A / 255 is 0.54.
-- Not known: where this HL2 puts its parts at 1080p.
+
+### Beta 1 on a Steam Machine (2026-12-23, from the mod's log and screenshots)
+
+Proton 11.0, Gaming Mode, one session at 1920x1080 and one at 3840x2160. No warnings in either log.
+
+| | 1080p, `bm_c2a3a` | 4K, `bm_c2a5a` and `bm_c2a5b` |
+|---|---|---|
+| Frame rate, per minute of play | 118 to 120 fps | 61 to 99 fps |
+| Fastest stick turn (HL2 247) | 250 deg/s | 250 deg/s |
+| Shots: all / bent / already on target | 94 / 6 / 31 | 322 / 81 / 54 |
+| Reticle curves | 28x81 | 57x162 |
+
+- The top turn was still 248 deg/s in the slowest minute (61 fps), so the once-per-frame camera holds there too.
+- The first low ammo beep came at 4 of 17 rounds in both sessions. Zoom was used in both. Its turn speed wasn't measured.
+- Most minutes at 4K had 2 to 10 frames over 50 ms, against almost none at 1080p. Not compared with a run without the mod.
+
+Reticle, fitted the same way as in the alpha 2 screenshots:
+
+- Black Mesa at 4K: the best fit is exactly the rule, no shift, 57x162. The dots are where expected.
+- HL2 at 1080p, with Proton forced: both curves fit the rule exactly, no shift, 28x81. All five dots are 1 px lower than the rule.
+- Curve strength, blended in linear light: 0.53 to 0.55 in Black Mesa, 0.52 to 0.53 in HL2; the rule is 0.54.
+- HL2's 4K curves were 1 to 2 px off in the earlier screenshot. The resolution differs, and so may the version (Proton or native), so the
+  reason isn't known.
 
 ### Low ammo beep (2026-12-23, from code and files)
 
