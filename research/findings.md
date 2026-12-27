@@ -53,7 +53,7 @@ Standing still means no pull at all.
 | Look slowdown over target | **yes** | yes | `hl2_client` 0x10169c10 checks `mode > 0` |
 | Magnetism (yaw-only strafe pull) | no | **yes** | `hl2_client` 0x10166800 checks `mode == 2` |
 | Extra aim targets (`FL_AIMTARGET` added to ~8 entity types) | no | yes | 8 spawn functions, `if mode==2 AddFlag(0x10000)` |
-| Larger auto-aim radius on some entities (24→48, 12→24) | no | yes | 0x10109f20, 0x1037a470 |
+| Larger auto-aim radius: default 24→48 (0x10109f20), headcrabs and scanners 12→24 (0x1037a470) | no | yes | 0x10109f20, 0x1037a470 |
 | Buggy gun / a guided weapon aim along the auto-aim vector | no | yes | 0x104078e0, 0x103fb220 |
 
 The mode setting is chosen by input type: `sc_` (Steam Input), `joy_` (plain gamepad), `m_` (mouse); see 0x1024aca0.
@@ -315,6 +315,8 @@ read: **there is no hold/sticky rule**.
 | Value | HL2 |
 |---|---|
 | `GetAutoAimRadius` default (all NPCs incl. Combine, metrocops, barnacles, manhacks) | **48** in mode 2 (Enhanced), else 24 |
+| Headcrabs, scanners | 24 in mode 2, else 12 |
+| Zombies | 12 if cut in half (`m_fIsTorso`), else the default |
 | Breakable/physics props | 24 |
 | Antlion | 36 |
 | `WeaponAutoAimScale` | 1.0 (357: 0.6) |
@@ -383,7 +385,7 @@ starts late on barrels, which the user accepts).
 2. In the camera wrapper, every 0.1 s of client `curtime` (HL2's server timing), the flag is set if Black Mesa
    networks a candidate (`m_hAutoAimTarget` resolves) **and** either `m_fOnTarget` is set (stands in for HL2's
    natural hit) or HL2's `WithinGate` holds for the candidate's `m_vecAutoAimPoint`: 2D distance ≤ 2160, in front,
-   `dot ≥ 0.99` unless pitch is 30–90°, and distance from the crosshair ray ≤ 48 (24 for classes named `*Prop*`;
+   `dot ≥ 0.99` unless pitch is 30–90°, and distance from the crosshair ray ≤ 48 (24 for classes named `*Prop*`; since corrected, see "Target sizes";
    ×0.6 with the .357). Eye = `m_vecOrigin + m_vecViewOffset`.
 3. While the flag holds, each axis's change this frame is scaled by HL2's `SlowdownFactor`, with
    `in = 10 × |change in degrees| × (1/60 ÷ frame time)` and the live squared distance between the origins.
@@ -753,3 +755,25 @@ Reticle, fitted the same way as in the alpha 2 screenshots:
 ### Black Mesa's crosshair doesn't turn red on enemies (2026-12-23, from code)
 
 Its check (0x10277590) needs a player under the crosshair, so in single player it never fires.
+
+### Target sizes (2026-12-26, from code)
+
+Up to beta 1 the mod used 48 for every enemy. That was too big for headcrabs and half zombies and too small for the Apache.
+
+`GetAutoAimRadius` is slot 56 in HL2 (`hl2_complete`) and slot 62 in Black Mesa. Both games were read function by function:
+
+| Target | HL2 | Black Mesa |
+|---|---|---|
+| Default (48 in mode 2, else 24) | 0x1010a450 | 0x101138f0 |
+| Zombies: 12 if cut in half, else jump to the default | 0x10338e10 | 0x1039aca0, flag at +0xE45 |
+| Headcrabs (24 in mode 2, else 12) | 0x10332ca0 | 0x103e0cb0 |
+| Props: 24 | | 0x10254ec0 |
+| Apache: 128 | not in HL2 | 0x103bd460 |
+| Gonarch: 2000 | not in HL2 | 0x10400440 |
+
+- The client's network classes don't tell a headcrab from a zombie, so the mod asks the server's object. `VSERVERTOOLS003` slot 1
+  (0x1050dbe0) turns a client entity into it, by handle.
+- Black Mesa's answer follows its own `sk_autoaim_mode`. The mod works out the mode 2 answer from either one, so the setting doesn't matter.
+- The Gonarch stays at 48. With 2000 the slowdown would be on almost whenever it is in front of you.
+- `tests/run_hooks_test.cmd` runs Black Mesa's own functions on stand-in objects of 14 classes, in both modes.
+- Not checked in a running game yet.

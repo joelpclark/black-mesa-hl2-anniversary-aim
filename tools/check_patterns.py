@@ -241,5 +241,18 @@ playvol = re.findall(rb'\x6a\x00\x6a(.)\x68' + re.escape(struct.pack('<I', help_
 flags = [f[0] for f, name in playvol if eng[efile(struct.unpack('<I', name)[0]):].startswith(b'playvol\0')]
 print('17. warning sound shipped:', sound, ' playvol command flags:', flags); ok &= sound and flags == [0]
 
+# The target sizes (mirrors src/target_size.cpp): one default size function with 48 and 24, once in the player's method table, and
+# the server tools' entity lookup in slot 1.
+simg = Image(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), 'server.dll'))
+number = lambda a: struct.unpack_from('<f', simg.d, simg.at(struct.unpack('<I', a)[0]))[0]
+sizes = [m.start() for m in re.finditer(from_source('kDefaultSizePattern', 'target_size.cpp'), simg.d, re.S)
+         if (number(simg.d[m.start() + 21:m.start() + 25]), number(simg.d[m.start() + 28:m.start() + 32])) == (48.0, 24.0)]
+player = simg.vtables(b'CBlackMesaPlayer')[0]
+slots = [i for i in range(256) if len(sizes) == 1 and simg.method(player, i) == sizes[0]]
+print('18. default size function:', [hex(simg.va(s)) for s in sizes], ' slot in the player:', slots); ok &= len(sizes) == 1 and len(slots) == 1
+tools = simg.vtables(b'CServerTools')
+lookup = len(tools) == 1 and re.match(from_source('kServerEntityPattern', 'target_size.cpp'), simg.d[simg.method(tools[0], 1):][:32], re.S)
+print('19. entity lookup in the server tools:', bool(lookup)); ok &= bool(lookup) and b'\0VSERVERTOOLS003\0' in simg.d
+
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

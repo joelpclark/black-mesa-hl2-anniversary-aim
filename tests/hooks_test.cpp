@@ -9,6 +9,7 @@
 #include "../src/multiplayer.h"
 #include "../src/reticle.h"
 #include "../src/scan.h"
+#include "../src/target_size.h"
 
 #include <windows.h>
 #include <cstdio>
@@ -75,6 +76,99 @@ static int CountCalls(uint8_t* site, uint8_t* game, uint8_t argBytes, int calls)
     return count;
 }
 
+// The class's own method table in the mapped file, found through its type name. nullptr if there isn't exactly one.
+static void** MethodTable(const hl2aim::Module& m, const char* className) {
+    const std::string name = std::string(".?AV") + className + "@@";
+    auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(m.base);
+    auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(m.base + dos->e_lfanew);
+    auto sec = IMAGE_FIRST_SECTION(nt);
+    uint32_t type = 0;
+    for (int i = 0; i < nt->FileHeader.NumberOfSections && !type; ++i) {
+        if (std::strncmp(reinterpret_cast<char*>(sec[i].Name), ".data", 8) != 0) continue;
+        uint8_t* p = m.base + sec[i].VirtualAddress;
+        uint8_t* end = p + sec[i].Misc.VirtualSize - name.size();
+        for (; p < end; ++p) {
+            if (*p == '.' && std::memcmp(p, name.c_str(), name.size() + 1) == 0) {
+                type = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p - 8));
+                break;
+            }
+        }
+    }
+    if (!type) return nullptr;
+    auto first = reinterpret_cast<uint32_t*>(m.rdata.begin), last = reinterpret_cast<uint32_t*>(m.rdata.end);
+    void** found = nullptr;
+    int tables = 0;
+    for (uint32_t* p = first + 3; p < last; ++p) {
+        if (*p != type || p[-3] != 0 || p[-2] != 0) continue;  // the main table's locator: signature 0, offset 0
+        const uint32_t locator = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p - 3));
+        for (uint32_t* q = first; q + 1 < last; ++q) {
+            if (*q == locator) { found = reinterpret_cast<void**>(q + 1); ++tables; }
+        }
+    }
+    return tables == 1 ? found : nullptr;
+}
+
+static int g_mode = 2;
+static int __fastcall AimMode(void*, void*) { return g_mode; }
+
+// Runs the game's own size functions on stand-in enemies, in both of its aim assist modes.
+static void TestTargetSizes(const hl2aim::Module& server) {
+    Expect(hl2aim::TargetSizeInit(), "target sizes: the game's default size function is found");
+    // It asks the game rules for the mode: mov ecx, [rules]; mov eax, [ecx]; call [eax+11Ch]; cmp eax, 2; jne; fld
+    auto ask = hl2aim::FindPatternAll(server, {0x8B, 0x0D, 0x100, 0x100, 0x100, 0x100, 0x8B, 0x01, 0xFF, 0x90, 0x1C,
+                                               0x01, 0x00, 0x00, 0x83, 0xF8, 0x02, 0x75, 0x07, 0xD9, 0x05});
+    Expect(!ask.empty(), "target sizes: found where the game keeps its rules");
+    if (ask.empty()) return;
+    uint32_t address;
+    std::memcpy(&address, ask[0] + 2, 4);
+    auto rules = reinterpret_cast<void**>(static_cast<uintptr_t>(address));
+    void* methods[0x11C / 4 + 1] = {};
+    methods[0x11C / 4] = reinterpret_cast<void*>(&AimMode);
+    void* fakeRules = methods;
+    void* before = *rules;
+    *rules = &fakeRules;
+
+    static uint8_t player[0x4000], enemy[0x4000];
+    void** playerTable = MethodTable(server, "CBlackMesaPlayer");
+    Expect(playerTable != nullptr, "target sizes: found the player's methods");
+    std::memcpy(player, &playerTable, 4);
+    constexpr size_t kTorsoFlag = 0xE45;  // CNPC_BaseZombie::m_fIsTorso
+    struct { const char* cls; bool torso; float size; } want[] = {
+        {"CHeadcrab", false, 24},
+        {"CFastHeadcrab", false, 24},
+        {"CBlackHeadcrab", false, 24},
+        {"CNPC_Zombie_Scientist", false, 48},
+        {"CNPC_Zombie_Scientist", true, 12},
+        {"CNPC_Zombie_Scientist_Torso", true, 12},
+        {"CNPC_Zombie_Security", false, 48},
+        {"CNPC_Zombie_Security", true, 12},
+        {"CNPC_Zombie_Grunt", false, 48},
+        {"CNPC_Zombie_Grunt", true, 12},
+        {"CNPC_Zombie_Grunt_Torso", true, 12},
+        {"CNPC_Zombie_Hev", false, 48},
+        {"CNPC_Human_Grunt", false, 48},
+        {"CNPC_Houndeye", false, 48},
+        {"CNPC_Apache", false, 128},
+        {"CNPC_Gonarch", false, 48},
+        {"CBreakableProp", false, 24},
+    };
+    for (const auto& w : want) {
+        void** table = playerTable ? MethodTable(server, w.cls) : nullptr;
+        float got[2] = {-2, -2};
+        if (table) {
+            std::memset(enemy, 0, sizeof enemy);
+            std::memcpy(enemy, &table, 4);
+            enemy[kTorsoFlag] = w.torso;
+            for (g_mode = 1; g_mode <= 2; ++g_mode) got[g_mode - 1] = hl2aim::ServerTargetSize(player, enemy);
+        }
+        char what[128];
+        std::snprintf(what, sizeof what, "target sizes: %s%s is %.0f in both modes (got %.0f and %.0f)", w.cls,
+                      w.torso ? " cut in half" : "", w.size, got[0], got[1]);
+        Expect(got[0] == w.size && got[1] == w.size, what);
+    }
+    *rules = before;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::printf("usage: hooks_test \"<Black Mesa>\\bms\\bin\"\n");
@@ -91,6 +185,8 @@ int main(int argc, char** argv) {
     Expect(client.ok() && server.ok(), "both game files mapped");
     if (g_failures) return 1;
     const std::vector<uint8_t> clientBefore = Text(client), serverBefore = Text(server);
+
+    TestTargetSizes(server);
 
     Expect(hl2aim::CameraFixInstall(), "camera fix installs");
     Expect(hl2aim::MagnetismRemoveInstall(), "Black Mesa's pull is removed");

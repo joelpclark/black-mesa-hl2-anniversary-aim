@@ -7,6 +7,7 @@
 #include "netvars.h"
 #include "play_log.h"
 #include "scan.h"
+#include "target_size.h"
 
 #include <windows.h>
 #include <cmath>
@@ -171,9 +172,12 @@ Vec3 EyePosition(uint8_t* player) {
 
 // HL2's GetAutoAimRadius x WeaponAutoAimScale for this target and the weapon in hand.
 float TargetRadius(uint8_t* player, uint8_t* target) {
-    float radius = hl2::kNpcRadius;
-    ClientClass* tc = ClassOf(target);
-    if (tc && tc->networkName && std::strstr(tc->networkName, "Prop")) radius = hl2::kPropRadius;
+    float radius = TargetSize(player, target);
+    if (radius <= 0.0f) {
+        ClientClass* tc = ClassOf(target);
+        bool prop = tc && tc->networkName && std::strstr(tc->networkName, "Prop");
+        radius = prop ? hl2::kPropRadius : hl2::kNpcRadius;
+    }
 
     uint8_t* weapon = EntityByHandle(Read<uint32_t>(player, g_player.activeWeapon));
     ClientClass* wc = ClassOf(weapon);

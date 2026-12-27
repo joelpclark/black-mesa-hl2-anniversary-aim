@@ -34,7 +34,7 @@ using FireFn = int(__cdecl*)(void*, const float*, const float*, int, int, uint32
 // __thiscall(CBasePlayer*, autoaim_params_t&)
 using AutoaimFn = void(__fastcall*)(void* self, void* edx, AutoaimParams* params);
 
-// Black Mesa's radius for a target depends on sk_autoaim_mode and is smaller than HL2's for some enemies. Ask with
+// Black Mesa's radius for a target is only HL2 Enhanced's when sk_autoaim_mode is 2, otherwise half for most. Ask with
 // a wide scale, then apply HL2's radius. The scale doesn't change which target scores best among equal radii.
 constexpr float kSearchScale = 4.0f;
 constexpr int kEntityIndexMask = 0x1FFF;  // Black Mesa's EHANDLE: 13 index bits
