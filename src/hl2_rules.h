@@ -12,8 +12,10 @@ namespace hl2 {
 constexpr float kGateInterval = 0.1f;        // target re-evaluated every 0.1 s (CHL2_Player 0x102e8b44)
 constexpr float kMaxDist = 2160.0f;          // autoaim_max_dist, compared with the 2D distance
 constexpr float kMaxDeflection = 0.99f;      // GetMaxAutoAimDeflection: cos of ~8.1 deg
-constexpr float kNpcRadius = 48.0f;          // CBaseEntity::GetAutoAimRadius in mode 2 (24 otherwise)
+constexpr float kNpcRadius = 48.0f;          // CBaseEntity::GetAutoAimRadius in mode 2
+constexpr float kBasicNpcRadius = 24.0f;     // the same in the other modes
 constexpr float kPropRadius = 24.0f;         // CBreakableProp::GetAutoAimRadius
+constexpr float kLargestRadius = 144.0f;     // CNPC_CombineGunship, the largest in HL2
 constexpr float k357Scale = 0.6f;            // CWeapon357::WeaponAutoAimScale (all other weapons 1.0)
 
 // --- Client: the camera slowdown (hl2_complete client 0x10169f50), stock cvar values ---
@@ -76,6 +78,25 @@ inline float CurrentFov(int fov, int startFov, float sinceChange, float rate, in
     float t = sinceChange > 0.0f ? sinceChange / rate : 0.0f;
     float from = static_cast<float>(startFov);
     return from + (to - from) * (3.0f * t * t - 2.0f * t * t * t);
+}
+
+// What a target's own GetAutoAimRadius says. Black Mesa's answer depends on its sk_autoaim_mode (1 or 2).
+struct GameSize {
+    float size = 0.0f;         // this target's answer
+    float defaultSize = 0.0f;  // the default function's answer: 48 in mode 2, else 24
+    bool fixed = false;        // its function returns one number in every mode
+    bool asksMode = false;     // its function has a number for mode 2 and half of it otherwise (headcrabs)
+};
+
+// The mode 2 answer, HL2's Enhanced, from either mode. A standing zombie passes the question on to the default function,
+// one cut in half has a fixed 12.
+inline float EnhancedSize(const GameSize& s) {
+    if (!(s.size > 0.0f)) return -1.0f;
+    // Only Black Mesa's Gonarch is larger than anything in HL2 (2000). HL2's default keeps assist from always being on.
+    if (s.size > kLargestRadius) return kNpcRadius;
+    if (s.fixed || s.defaultSize == kNpcRadius) return s.size;
+    if (s.size == s.defaultSize) return kNpcRadius;
+    return s.asksMode ? s.size * 2.0f : s.size;
 }
 
 // Distance between the crosshair ray and a point (GetAutoaimScore's miss distance).

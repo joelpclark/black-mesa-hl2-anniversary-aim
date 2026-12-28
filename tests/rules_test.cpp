@@ -133,6 +133,16 @@ int main(int argc, char** argv) {
     Expect(SlowdownFactor(35.0f, 0.0f) == 1.0f, "in = 35 (3.5 deg/frame): no slowdown");
     Expect(SlowdownFactor(34.99f, 0.0f) < 0.4f, "just under the range: slowdown applies");
 
+    // --- EnhancedSize: the same answer from either of Black Mesa's modes. {size, default size, fixed, asks mode}
+    Expect(EnhancedSize({48, 48, false, true}) == 48 && EnhancedSize({24, 24, false, true}) == 48, "default enemy: 48");
+    Expect(EnhancedSize({24, 48, false, true}) == 24 && EnhancedSize({12, 24, false, true}) == 24, "headcrab: 24");
+    Expect(EnhancedSize({48, 48, false, false}) == 48 && EnhancedSize({24, 24, false, false}) == 48, "standing zombie: 48");
+    Expect(EnhancedSize({12, 48, false, false}) == 12 && EnhancedSize({12, 24, false, false}) == 12, "half zombie: 12");
+    Expect(EnhancedSize({24, 48, true, false}) == 24 && EnhancedSize({24, 24, true, false}) == 24, "prop: 24");
+    Expect(EnhancedSize({128, 48, true, false}) == 128 && EnhancedSize({128, 24, true, false}) == 128, "Apache: 128");
+    Expect(EnhancedSize({2000, 48, true, false}) == 48 && EnhancedSize({2000, 24, true, false}) == 48, "Gonarch: 48");
+    Expect(EnhancedSize({0, 48, false, false}) < 0 && EnhancedSize({-1, 48, false, false}) < 0, "no usable size: refused");
+
     // --- WithinGate geometry.
     Vec3 eye{0, 0, 0};
     Expect(WithinGate(eye, Forward(0, 0), 0, {500, 47, 0}, 48), "47 units off the ray at 500: inside 48");

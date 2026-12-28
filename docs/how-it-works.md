@@ -29,7 +29,7 @@ In a multiplayer game, hosted or joined, every part steps aside and Black Mesa r
 |---|---|---|
 | Camera | Steam Input movement is applied once per frame, at HL2's speed with Black Mesa's default sensitivity (0.85). | 248°/s measured, HL2 247°/s |
 | View pull | Black Mesa's constant pull toward enemies is removed. | |
-| Slowdown | The camera slows down near an enemy by HL2's rules: a 48-unit radius around the body, updated every 0.1 s. | Measured in both games |
+| Slowdown | The camera slows down near an enemy by HL2's rules, updated every 0.1 s. How near depends on the enemy, see [target sizes](#target-sizes). | Measured in both games |
 | Strafe pull | While you strafe past an enemy, the view turns toward it by up to 18° per second. Nothing happens while you stand still. | Measured in both games |
 | Bullet bending | A near miss is turned 90% of the way toward the enemy. Shots aimed straight at an enemy aren't touched. Pistol, .357, MP5 and shotgun. | From HL2's code, checked in play with all four guns |
 | Target angle | Targets are found up to 8.1° from the crosshair instead of 7.2°, which helps with close enemies. | From HL2's code |
@@ -42,6 +42,22 @@ curves are exactly where the mod draws them, and its dots are one pixel lower. A
 
 The numbers were measured on Windows. On a Steam Machine (Proton 11.0), the mod's own log showed a top turn speed of 250°/s, both at 1080p
 (120 fps) and at 4K (61 to 99 fps).
+
+## Target sizes
+
+The slowdown and bullet bending work within a certain distance of the target, in game units. The mod asks Black Mesa for each target's size.
+Its numbers are the same as HL2's on Enhanced for everything both games have.
+
+| Target | Size |
+|---|---|
+| Most enemies, including standing zombies | 48 |
+| Headcrabs | 24 |
+| Zombies cut in half | 12 |
+| Barrels and other objects | 24 |
+| Apache | 128, Black Mesa's own number |
+| Gonarch | 48, HL2's default. Black Mesa's own number is 2000, which would keep the slowdown on almost all the time |
+
+The .357 uses 60% of these, as in HL2.
 
 ## Where it differs from HL2 on purpose
 
@@ -66,6 +82,7 @@ The numbers were measured on Windows. On a Steam Machine (Proton 11.0), the mod'
 | v0.4 | HL2's bullet bending |
 | v0.5 | HL2's turn speed built in, HL2's target angle |
 | v0.6 | Zoom, reticle, low ammo beep, weapon cross, log file, off in multiplayer |
+| After v0.6.0-beta.1 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before |
 
 ## What the log holds
 
