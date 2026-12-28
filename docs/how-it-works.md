@@ -98,7 +98,7 @@ The .357 uses 60% of these, as in HL2.
 | v0.4 | HL2's bullet bending |
 | v0.5 | HL2's turn speed built in, HL2's target angle |
 | v0.6 | Zoom, reticle, low ammo beep, weapon cross, log file, off in multiplayer |
-| After v0.6.0-beta.1 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. The strafe pull lasts until the next target check. It often stopped early before. No angle limit for flying enemies. Barrels are always targets. Below 1600 lines, the reticle's dots sit one pixel lower, like HL2's |
+| v0.6.0-beta.2 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. The strafe pull lasts until the next target check. It often stopped early before. No angle limit for flying enemies. Barrels are always targets. Below 1600 lines, the reticle's dots sit one pixel lower, like HL2's |
 
 ## What the log holds
 
