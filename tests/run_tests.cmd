@@ -1,5 +1,5 @@
 @echo off
-rem Builds and runs the offline tests (tests\rules_test.cpp) with the same compiler as build.cmd.
+rem Builds and runs the offline tests (tests\rules_test.cpp and tests\hold_test.cpp) with the same compiler as build.cmd.
 setlocal
 cd /d "%~dp0.."
 
@@ -14,4 +14,10 @@ call "%VSDIR%\VC\Auxiliary\Build\vcvars32.bat" >nul || exit /b 1
 
 if not exist build\tests mkdir build\tests
 cl /nologo /std:c++17 /O2 /W4 /EHsc /Fobuild\tests\ /Febuild\tests\rules_test.exe tests\rules_test.cpp || exit /b 1
-build\tests\rules_test.exe research\measurements
+build\tests\rules_test.exe research\measurements || exit /b 1
+
+if not exist build\hold mkdir build\hold
+cl /nologo /std:c++17 /O2 /MT /W4 /EHsc /Fobuild\hold\ /Febuild\hold\hold_test.exe tests\hold_test.cpp ^
+   src\aim_assist.cpp src\play_log.cpp src\scan.cpp src\log.cpp ^
+   /link /MACHINE:X86 user32.lib || exit /b 1
+build\hold\hold_test.exe

@@ -350,6 +350,10 @@ void AimAssistApply(const float before[3], float* viewangles, float realtime, fl
         return;
     }
 
+    // HL2 picks a target every 0.1 s and keeps it until the next check. Black Mesa's own changes every tick, so it can
+    // be gone, or be another one, before then: use the one the flag was set for.
+    target = EntityByHandle(g_gateTarget);
+
     // HL2's slowdown depends on how far one frame turns, so it changes with the frame rate, and so does this one.
     // As in HL2, zoom doesn't count toward the threshold.
     float distSqr = TargetDistSqr(player, target);
@@ -358,7 +362,7 @@ void AimAssistApply(const float before[3], float* viewangles, float realtime, fl
         if (delta == 0.0f) continue;
         viewangles[axis] = before[axis] + delta * hl2::SlowdownForFrame(delta, dt, distSqr) * zoom;
     }
-    if (target && handle == g_gateTarget && !paused) StrafePull(player, target, handle, before, viewangles, dt);
+    if (target && !paused) StrafePull(player, target, g_gateTarget, before, viewangles, dt);
 }
 
 } // namespace hl2aim
