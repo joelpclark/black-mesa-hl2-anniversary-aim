@@ -19,7 +19,7 @@ static void Expect(bool ok, const char* what) {
     if (!ok) ++g_failures;
 }
 
-struct Glyph { int wide, tall; std::vector<uint8_t> px; };
+struct Glyph { int wide, tall, fontTall; std::vector<uint8_t> px; };  // fontTall: the height Windows really gave the font
 
 // A character the way HL2 makes it on Windows (GDI, cell height = the scheme's "tall").
 static Glyph FontGlyph(const wchar_t* face, int tall, wchar_t ch, bool smooth) {
@@ -29,7 +29,9 @@ static Glyph FontGlyph(const wchar_t* face, int tall, wchar_t ch, bool smooth) {
     SelectObject(dc, font);
     ABC abc{};
     GetCharABCWidthsW(dc, ch, ch, &abc);
-    Glyph g{static_cast<int>(abc.abcA + abc.abcB + abc.abcC), tall, {}};
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    Glyph g{static_cast<int>(abc.abcA + abc.abcB + abc.abcC), tall, metrics.tmHeight, {}};
     BITMAPINFO info{};
     info.bmiHeader = {sizeof(BITMAPINFOHEADER), g.wide, -tall, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
     void* bits = nullptr;
@@ -93,13 +95,14 @@ static void DrawHl2(Picture* p, int w, int h, int ox, int oy, const Look& look, 
         Glyph empty = FontGlyph(L"HL2cross", tall, side ? L'}' : L'{', true);
         const int split = static_cast<int>(tall * (side ? look.ammoEmpty : look.healthEmpty));
         const Color color = side ? look.ammo : look.health;
-        const int x = (side ? cx + full.wide : cx - 2 * full.wide) - ox, y = cy - tall / 2 - oy;
+        const int x = (side ? cx + full.wide : cx - 2 * full.wide) - ox, y = cy - full.fontTall / 2 - oy;
         AddRows(p, x, y, empty.px.data(), full.wide, 0, split, color);
         AddRows(p, x, y, full.px.data(), full.wide, split, tall, color);
     }
     const int dots = h < (gamepad ? 1440 : 1600) ? 40 : (h < 3200 ? 80 : 120);
     Glyph q = FontGlyph(L"HalfLife2", dots, L'Q', dots > 40);
-    AddRows(p, static_cast<int>(cx + 0.5) - q.wide / 2 - ox, cy - dots / 2 - oy, q.px.data(), q.wide, 0, dots, kNormal);
+    // HL2 centers by the real height: 39 when it asks for 40, so the one pixel dots sit a pixel lower than 40 would put them.
+    AddRows(p, static_cast<int>(cx + 0.5) - q.wide / 2 - ox, cy - q.fontTall / 2 - oy, q.px.data(), q.wide, 0, dots, kNormal);
 }
 
 static void Background(Picture* p) {

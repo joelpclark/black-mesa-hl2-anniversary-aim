@@ -130,7 +130,8 @@ inline Layout Place(int screenWide, int screenTall, bool gamepad, double scale) 
     // One pixel, or a size HL2 doesn't have: plain squares.
     const int size = std::max(1, static_cast<int>(std::ceil(k * 0.9 - 0.01)));
     const int dx = static_cast<int>(10.4 * k + 0.5), dy = static_cast<int>(8 * k + 0.5);
-    const int x = cx - std::max(1, size / 2), y = cy - (size / 2 + 1);
+    // Windows makes the font for the one pixel dots 39 tall, not the 40 HL2 asks for, so they sit just below the middle.
+    const int x = cx - std::max(1, size / 2), y = size == 1 ? cy : cy - (size / 2 + 1);
     const int at[5][2] = {{0, 0}, {-dx, 0}, {dx, 0}, {0, -dy}, {0, dy}};
     for (int i = 0; i < 5; ++i) l.dots[i] = {x + at[i][0], y + at[i][1], size, size, {255, 255, 255}, {255, 255, 255}};
     return l;

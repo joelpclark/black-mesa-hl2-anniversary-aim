@@ -4,6 +4,7 @@
 // (Not named "install" or "patch": Windows wants administrator approval to run 32-bit programs with those names.)
 #include "../src/aim_assist.h"
 #include "../src/aim_limit.h"
+#include "../src/aim_mode.h"
 #include "../src/bullet_bend.h"
 #include "../src/camera_fix.h"
 #include "../src/multiplayer.h"
@@ -166,7 +167,44 @@ static void TestTargetSizes(const hl2aim::Module& server) {
                       w.torso ? " cut in half" : "", w.size, got[0], got[1]);
         Expect(got[0] == w.size && got[1] == w.size, what);
     }
+    std::memset(enemy, 0, sizeof enemy);
+    Expect(!hl2aim::ServerTargetFlying(enemy), "flying: an enemy with no flags isn't");
+    constexpr size_t kFlags = 0x108;  // CBaseEntity::m_fFlags
+    enemy[kFlags + 1] = 0x04;         // 0x400, a different flag in Black Mesa
+    Expect(!hl2aim::ServerTargetFlying(enemy), "flying: another flag doesn't count");
+    enemy[kFlags + 1] = 0x08;         // FL_FLY
+    Expect(hl2aim::ServerTargetFlying(enemy), "flying: the game's own flag is read");
     *rules = before;
+}
+
+// The single player rules answer 2, whatever the setting is. The multiplayer rules keep their own answer.
+static void TestAimMode(const hl2aim::Module& server) {
+    constexpr int kPlace = 0x11C / 4;
+    void** single = MethodTable(server, "CBM_SP_GameRules");
+    Expect(single != nullptr, "aim mode: found the single player rules");
+    if (!single) return;
+    auto fn = static_cast<uint8_t*>(single[kPlace]);
+    const std::vector<uint8_t> before = Text(server);
+    struct { const char* cls; void* fn; } others[] = {
+        {"CBM_MP_GameRules", nullptr}, {"CBM_MP_Teamplay_GameRules", nullptr}, {"CBM_MP_Coop_GameRules", nullptr}};
+    bool separate = true;
+    for (auto& o : others) {
+        void** table = MethodTable(server, o.cls);
+        o.fn = table ? table[kPlace] : nullptr;
+        separate = separate && o.fn && o.fn != fn;
+    }
+    Expect(separate, "aim mode: all three multiplayer rules use a different function");
+    Expect(hl2aim::AimModeInstall(), "aim mode installs");
+    std::vector<uint8_t> after = Text(server);
+    size_t at = fn - server.text.begin;
+    bool only = true;
+    for (size_t i = 0; i < after.size(); ++i) only = only && (after[i] == before[i] || (i >= at && i < at + 6));
+    Expect(only && after != before, "server: only the first 6 bytes of that function changed");
+    using ModeFn = int(__fastcall*)(void*, void*);
+    Expect(reinterpret_cast<ModeFn>(fn)(nullptr, nullptr) == 2, "aim mode: single player answers 2");
+    Expect(!others[0].fn || reinterpret_cast<ModeFn>(others[0].fn)(nullptr, nullptr) == 1, "aim mode: multiplayer still answers 1");
+    hl2aim::AimModeRestore();
+    Expect(Text(server) == before, "removing the aim mode restores every byte");
 }
 
 int main(int argc, char** argv) {
@@ -187,6 +225,7 @@ int main(int argc, char** argv) {
     const std::vector<uint8_t> clientBefore = Text(client), serverBefore = Text(server);
 
     TestTargetSizes(server);
+    TestAimMode(server);
 
     Expect(hl2aim::CameraFixInstall(), "camera fix installs");
     Expect(hl2aim::MagnetismRemoveInstall(), "Black Mesa's pull is removed");

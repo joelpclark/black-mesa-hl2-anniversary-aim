@@ -79,13 +79,14 @@ bool BendShot(void* shooter, const float* position, const float* angles, float o
     hl2aim_debug.miss = hl2aim_debug.radius = -1.0f;
     if (!params.assisting || params.entity == 0xFFFFFFFFu) return false;
 
-    float radius = Hl2TargetRadius(static_cast<int>(params.entity & kEntityIndexMask));
+    const int target = static_cast<int>(params.entity & kEntityIndexMask);
+    float radius = Hl2TargetRadius(target);
     if (radius <= 0.0f) return false;
     hl2::Vec3 eye{position[0], position[1], position[2]};
     hl2::Vec3 forward = hl2::Forward(angles[0], angles[1]);
     hl2aim_debug.radius = radius;
     hl2aim_debug.miss = hl2::RayMiss(eye, forward, params.point);
-    if (!hl2::WithinGate(eye, forward, angles[0], params.point, radius)) return false;
+    if (!hl2::WithinGate(eye, forward, angles[0], params.point, radius, Hl2TargetFlying(target))) return false;
 
     float pitch, yaw;
     hl2::AnglesOf(params.dir, &pitch, &yaw);

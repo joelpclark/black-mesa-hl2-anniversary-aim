@@ -26,5 +26,6 @@ void AimAssistReset();
 // For the server-side bullet bending (bullet_bend.cpp):
 bool ControllerActive();                 // AimAssistApply ran within the last half second
 float Hl2TargetRadius(int entityIndex);  // HL2's radius x weapon scale for this target, or -1 if unknown
+bool Hl2TargetFlying(int entityIndex);   // no angle limit for this target
 
 } // namespace hl2aim
