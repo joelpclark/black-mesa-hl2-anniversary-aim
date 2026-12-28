@@ -29,10 +29,11 @@ In a multiplayer game, hosted or joined, every part steps aside and Black Mesa r
 |---|---|---|
 | Camera | Steam Input movement is applied once per frame, at HL2's speed with Black Mesa's default sensitivity (0.85). | 248°/s measured, HL2 247°/s |
 | View pull | Black Mesa's constant pull toward enemies is removed. | |
-| Slowdown | The camera slows down near an enemy by HL2's rules, updated every 0.1 s. How near depends on the enemy, see [target sizes](#target-sizes). | Measured in both games |
-| Strafe pull | While you strafe past an enemy, the view turns toward it by up to 18° per second. Nothing happens while you stand still. | Measured in both games |
+| Slowdown | The camera slows down near an enemy by HL2's rules, updated every 0.1 s. How near depends on the enemy, see [target sizes](#target-sizes). It changes with the [frame rate](#frame-rate). | HL2 measured at 59, 69, 88 and 117 fps |
+| Strafe pull | While you strafe past an enemy, the view turns toward it by up to 14° per second at 120 fps and 19° at 60. Nothing happens while you stand still. | HL2 measured at 59, 69, 88 and 117 fps, all within 2% |
 | Bullet bending | A near miss is turned 90% of the way toward the enemy. Shots aimed straight at an enemy aren't touched. Pistol, .357, MP5 and shotgun. | From HL2's code, checked in play with all four guns |
-| Target angle | Targets are found up to 8.1° from the crosshair instead of 7.2°, which helps with close enemies. | From HL2's code |
+| Target angle | Targets are found up to 8.1° from the crosshair instead of 7.2°, which helps with close enemies. Flying enemies have no such limit, as in both games. | From HL2's code |
+| Barrels | Explosive barrels are always targets. By default, Black Mesa only makes them targets when `sk_autoaim_mode` is 2. The mod doesn't change that setting. | From both games' code |
 | Zoom | Turning slows down in step with the field of view. | 27.7°/s with the crossbow and 152.7°/s with the .357, HL2's rule gives 27.4 and 150.9 |
 | Reticle | HL2's size, position, colors and low warnings, drawn from our own shapes. No Valve file is used. | Dots match in every pixel, curves are slightly different at the edges |
 | Low ammo beep | Plays when the ammo curve starts to flash red, by HL2's rule. The sound is Black Mesa's own `ammowarning.wav`, turned down to HL2's loudness. | Rule from HL2's code. Both sounds are three quick pulses, 0.24 s against HL2's 0.28 s |
@@ -42,6 +43,21 @@ curves are exactly where the mod draws them, and its dots are one pixel lower. A
 
 The numbers were measured on Windows. On a Steam Machine (Proton 11.0), the mod's own log showed a top turn speed of 250°/s, both at 1080p
 (120 fps) and at 4K (61 to 99 fps).
+
+## Frame rate
+
+HL2's aim assist changes with the frame rate, so the mod's does too. This is a full-speed turn (248° per second) across an enemy, and a
+full-speed strafe past one:
+
+| Frame rate | Turn speed HL2 keeps | Turn speed the mod keeps | HL2's strafe pull |
+|---|---|---|---|
+| 117 fps | 44% | 45% | 14.1°/s |
+| 88 fps | 43% | 43% | 15.6°/s |
+| 69 fps | 50% and 59% | 48% | 17.6°/s |
+| 59 fps | 90% and 93% | 91% | 19.0°/s |
+
+HL2 doesn't slow a turn of 3.5° or more in one step. At 60 fps a full-speed turn is over that, at 90 fps it isn't. In between, HL2 switches
+back and forth from frame to frame. The mod uses the average instead, so it slows you by the same amount but more smoothly.
 
 ## Target sizes
 
@@ -63,12 +79,12 @@ The .357 uses 60% of these, as in HL2.
 
 - **Hard keeps aim assist.** HL2 turns aim assist off on Hard. The mod leaves it on at every difficulty. To play without it, set
   `sk_autoaim_enabled 0` in the console.
-- **The slowdown always acts like HL2 at 60 fps.** HL2's slowdown depends on frame rate: turns faster than 3.5° per frame aren't slowed, which
-  is 210°/s at 60 fps but over 500°/s at 144 fps. The mod behaves like 60 fps at any frame rate.
 - **Black Mesa decides when a crosshair shows**, so the reticle disappears when Black Mesa's would. The beep still plays then.
 
-## Known small difference
+## Known small differences
 
+- **Barrels in old saves.** Black Mesa marks barrels as targets when a level is first loaded, and saves remember it. In a save made without the
+  mod, barrels stay unmarked in the levels you've already visited. New levels are fine.
 - **Recoil during long bursts.** When deciding whether you're aiming straight at an enemy, Black Mesa's code ignores the recoil its own guns
   add. HL2 has no separate recoil value, so a long burst can be corrected a little differently.
 
@@ -82,7 +98,7 @@ The .357 uses 60% of these, as in HL2.
 | v0.4 | HL2's bullet bending |
 | v0.5 | HL2's turn speed built in, HL2's target angle |
 | v0.6 | Zoom, reticle, low ammo beep, weapon cross, log file, off in multiplayer |
-| After v0.6.0-beta.1 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before |
+| After v0.6.0-beta.1 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. No angle limit for flying enemies. Barrels are always targets |
 
 ## What the log holds
 

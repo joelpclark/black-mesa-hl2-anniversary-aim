@@ -87,7 +87,7 @@ static double Agreement(const std::vector<Sample>& s, float radius, float center
 }
 
 // Replays HL2's strafe recording: the turn HL2 made divided by the turn PullStep predicts, summed over the frames
-// where the view was still far enough from the aim point that the pull wasn't cut short.
+// where the view was at least 1.5 degrees from the aim point. Closer than that HL2 arrives and stops short of a full pull.
 static double PullRatio(const std::string& path, int* frames) {
     std::ifstream f(path);
     std::string line;
@@ -113,12 +113,67 @@ static double PullRatio(const std::string& path, int* frames) {
         float pitch, yaw;
         AnglesOf(toAim, &pitch, &yaw);
         float left = WrapDegrees(yaw - float(a[YAW]));
-        if (step < 0.02f || std::fabs(left) < 1.5f * step + 0.02f) continue;
+        if (step < 0.02f || std::fabs(left) < 1.5f) continue;
         want += step;
         got += WrapDegrees(float(b[YAW] - a[YAW])) * (left > 0 ? 1 : -1);
         ++*frames;
     }
     return want > 0 ? got / want : 0;
+}
+
+// How much of a turn HL2 keeps, worked out from every camera run it made (pieces_hl2_enemy_*.csv, about 0.01 ms apart),
+// against SlowdownForFrame, which only sees the whole frame. Turn sizes scale with turn speed, so one recording at full
+// stick covers every speed. Returns the typical difference in percentage points; `full` gets both values at full stick.
+static double SlowdownDifference(const std::string& path, int* frames, double full[2]) {
+    struct Frame { double ms; std::vector<float> pieces; float turn; bool clean; int number; };
+    std::ifstream f(path);
+    std::string line;
+    std::getline(f, line);
+    std::vector<Frame> all;
+    double yaw = 0;
+    while (std::getline(f, line)) {
+        double ms, pitch, y, stick;
+        int frame, tick, flag;
+        if (sscanf_s(line.c_str(), "%lf,%d,%d,%lf,%lf,%lf,%d", &ms, &frame, &tick, &pitch, &y, &stick, &flag) != 7) continue;
+        bool first = all.empty();
+        if (first || all.back().number != frame) all.push_back({ms, {}, 0, true, frame});
+        Frame& now = all.back();
+        float moved = first ? 0.0f : std::fabs(WrapDegrees(float(y - yaw)));
+        yaw = y;
+        if (moved > 1e-4f) now.pieces.push_back(moved);
+        now.turn += moved;
+        if (flag || std::fabs(stick) < 0.98) now.clean = false;
+    }
+    const float speeds[] = {0.3f, 0.5f, 0.7f, 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.4f};
+    double sum = 0;
+    for (float speed : speeds) {
+        double hl2 = 0, mod = 0, turned = 0, wanted = 0;
+        *frames = 0;
+        // the mod's camera moves evenly, so give it the average turn speed
+        double degrees = 0, time = 0;
+        for (size_t i = 1; i + 1 < all.size(); ++i) {
+            if (!all[i - 1].clean || !all[i].clean || !all[i + 1].clean || all[i + 1].number != all[i].number + 1) continue;
+            degrees += all[i].turn;
+            time += all[i + 1].ms - all[i].ms;
+        }
+        for (size_t i = 1; i + 1 < all.size(); ++i) {
+            if (!all[i - 1].clean || !all[i].clean || !all[i + 1].clean || all[i + 1].number != all[i].number + 1) continue;
+            double ms = all[i + 1].ms - all[i].ms;
+            float even = float(degrees / time * ms) * speed;
+            for (float p : all[i].pieces) {
+                hl2 += p * speed * SlowdownFactor(p * speed * kInputPerDegree, 0.0f);
+                turned += p * speed;
+            }
+            mod += even * SlowdownForFrame(even, float(ms / 1000), 0.0f);
+            wanted += even;
+            ++*frames;
+        }
+        if (!*frames) return 1000;
+        double a = 100 * hl2 / turned, b = 100 * mod / wanted;
+        if (speed == 1.0f) { full[0] = a; full[1] = b; }
+        sum += (a - b) * (a - b);
+    }
+    return std::sqrt(sum / (sizeof speeds / sizeof *speeds));
 }
 
 int main(int argc, char** argv) {
@@ -132,6 +187,26 @@ int main(int argc, char** argv) {
     Expect(Near(SlowdownFactor(0.0f, 5000.0f * 5000.0f), std::pow(0.5f, 1.25f)), "distance term clamps at 0.25");
     Expect(SlowdownFactor(35.0f, 0.0f) == 1.0f, "in = 35 (3.5 deg/frame): no slowdown");
     Expect(SlowdownFactor(34.99f, 0.0f) < 0.4f, "just under the range: slowdown applies");
+
+    // --- SlowdownForFrame: 248 deg/s is full stick.
+    {
+        auto full = [](float fps) { return SlowdownForFrame(248.0f / fps, 1.0f / fps, 0.0f); };
+        Expect(full(120) < 0.46f && full(90) < 0.46f && full(75) < 0.46f, "full stick at 75 fps and up: slowed to under half");
+        Expect(full(50) > 0.95f && full(55) > 0.95f, "full stick at 55 fps and down: hardly slowed");
+        Expect(full(65) > 0.55f && full(65) < 0.75f, "full stick at 65 fps: in between");
+        Expect(Near(SlowdownForFrame(-2.0f, 0.01f, 0.0f), SlowdownForFrame(2.0f, 0.01f, 0.0f)), "the same in both directions");
+        Expect(SlowdownForFrame(2.0f, 0.0f, 0.0f) == SlowdownFactor(20.0f, 0.0f), "no frame length: the plain rule");
+        Expect(Near(SlowdownForFrame(0.0f, 0.01f, -1.0f), 0.5f) && SlowdownForFrame(0.1f, 0.0005f, 0.0f) <= 0.5f, "tiny turns and frames: 0.5");
+    }
+    for (const char* name : {"pieces_hl2_enemy_120fps.csv", "pieces_hl2_enemy_70fps.csv", "pieces_hl2_enemy_60fps.csv"}) {
+        int n = 0;
+        double full[2] = {};
+        double off = SlowdownDifference(dir + "/" + name, &n, full);
+        char msg[200];
+        std::snprintf(msg, sizeof msg, "%s: typically %.1f points from HL2 over %d frames; at full stick HL2 keeps %.0f%%, the mod %.0f%%",
+                      name, off, n, full[0], full[1]);
+        Expect(n > 1000 && off < 7, msg);
+    }
 
     // --- EnhancedSize: the same answer from either of Black Mesa's modes. {size, default size, fixed, asks mode}
     Expect(EnhancedSize({48, 48, false, true}) == 48 && EnhancedSize({24, 24, false, true}) == 48, "default enemy: 48");
@@ -152,6 +227,9 @@ int main(int argc, char** argv) {
     Expect(WithinGate(eye, Forward(45, 0), 45, {40, 30, -40}, 48), "looking down 45: wide angle allowed");
     Expect(!WithinGate(eye, Forward(0, 0), 0, {2200, 0, 0}, 48), "beyond 2160 units: refused");
     Expect(!WithinGate(eye, Forward(0, 0), 0, {-100, 0, 0}, 48), "behind: refused");
+    Expect(WithinGate(eye, Forward(0, 0), 0, {200, 40, 0}, 48, true), "flying, 11.3 deg off: allowed");
+    Expect(!WithinGate(eye, Forward(0, 0), 0, {200, 50, 0}, 48, true), "flying, but outside its radius: refused");
+    Expect(!WithinGate(eye, Forward(0, 0), 0, {-10, 0, 0}, 48, true), "flying, behind: refused");
 
     // --- Against HL2's recorded flag (explosive barrels, radius 24, centre ~24 above the barrel's origin).
     for (const char* name : {"aimgate_hl2_barrel_near.csv", "aimgate_hl2_barrel_far.csv"}) {
@@ -170,10 +248,12 @@ int main(int argc, char** argv) {
         Expect(a24 >= 0.95 && a24 > a12 && a24 > a48, msg);
     }
 
-    // --- PullStep: 18 deg/s at most (9 per call, two calls per frame).
+    // --- PullStep: 9 deg/s per run, once per frame and once per 15 ms tick.
     Vec3 ahead{1, 0, 0};
-    Expect(Near(PullStep(ahead, {0, 190, 0}, {200, 0, 0}, 0.1f), 1.8f), "full-speed strafe, target ahead: 18 deg/s");
-    Expect(Near(PullStep(ahead, {0, 60, 0}, {200, 0, 0}, 0.1f), 0.9f), "60 units/s: half the pull");
+    Expect(Near(PullRate(1 / 120.0f), 14.0f) && Near(PullRate(1 / 90.0f), 15.6667f) && Near(PullRate(0.015f), 18.0f) &&
+               Near(PullRate(1 / 60.0f), 18.9f) && Near(PullRate(1 / 30.0f), 22.95f), "pull at 120, 90, 66.7, 60 and 30 fps");
+    Expect(Near(PullStep(ahead, {0, 190, 0}, {200, 0, 0}, 0.015f), 0.27f), "full-speed strafe, target ahead: the full pull");
+    Expect(Near(PullStep(ahead, {0, 60, 0}, {200, 0, 0}, 0.015f), 0.135f), "60 units/s: half the pull");
     Expect(PullStep(ahead, {0, 15, 0}, {200, 0, 0}, 0.1f) == 0.0f, "under 20 units/s: no pull");
     Expect(PullStep(ahead, {190, 0, 0}, {200, 0, 0}, 0.1f) == 0.0f, "walking straight at it: no pull");
     Expect(PullStep(ahead, {0, 190, 0}, {100, 100, 0}, 0.1f) == 0.0f, "target 45 deg off: no pull");
@@ -184,11 +264,14 @@ int main(int argc, char** argv) {
         float p, y;
         AnglesOf(Forward(-12.5f, 133.0f), &p, &y);
         Expect(Near(p, -12.5f, 1e-3f) && Near(y, 133.0f, 1e-3f), "AnglesOf undoes Forward");
-        int n = 0;
-        double k = PullRatio(dir + "/strafe_hl2_barrel_60fps.csv", &n);
-        char msg[160];
-        std::snprintf(msg, sizeof msg, "HL2's recorded pull is %.3f x PullStep over %d frames", k, n);
-        Expect(n > 500 && k > 0.95 && k < 1.05, msg);
+        for (const char* name : {"strafe_hl2_barrel_60fps.csv", "strafe_hl2_enemy_70fps.csv", "strafe_hl2_enemy_90fps.csv",
+                                 "strafe_hl2_enemy_120fps.csv"}) {
+            int n = 0;
+            double k = PullRatio(dir + "/" + name, &n);
+            char msg[160];
+            std::snprintf(msg, sizeof msg, "%s: HL2's pull is %.3f x PullStep over %d frames", name, k, n);
+            Expect(n > 300 && k > 0.97 && k < 1.03, msg);
+        }
     }
 
     // --- The reticle: positions measured from HL2 at 1080p and 4K, then how the curves behave.

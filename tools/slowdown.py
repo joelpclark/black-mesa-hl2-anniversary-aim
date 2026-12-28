@@ -11,7 +11,8 @@ frame) is not slowed. If the movement is split between the calls, it is.
 Method: frames without the flag give the unslowed turn speed for each stick position. Frames with the flag are
 compared with that. Stand still while recording, because HL2 also pulls the view while strafing.
 For Black Mesa the flag is the plugin's own on/off state, and
-movement is scaled to a 60 fps frame, as the plugin does. `miss` and `deflection` allow an independent check of
+each frame is compared with the plugin's rule for a frame of that length (SlowdownForFrame in src/hl2_rules.h; builds up
+to v0.6.0-beta.1 treated every frame as 1/60 s and will show as different above 70 fps). `miss` and `deflection` allow an independent check of
 when that state should be on.
 Offsets: see tools/aimgate.py and research/findings.md.
 """
@@ -40,6 +41,12 @@ def slowed(deg, dist, share):
     """Movement left after slowdown when one call carries `share` of the frame's movement and another the rest."""
     a, b = deg * share, deg * (1.0 - share)
     return a * factor(10 * a, dist) + b * factor(10 * b, dist)
+
+
+def frame_factor(deg, dt, dist, largest=0.003, steps=15):
+    """The plugin's rule for a whole frame (SlowdownForFrame): the average over HL2's leftovers of 0 to 3 ms."""
+    shares = [min(1.0, (i + 0.5) / steps * largest / dt) for i in range(steps)]
+    return sum(slowed(1.0, dist, s) if deg == 0 else slowed(deg, dist, s) / deg for s in shares) / steps
 
 
 # ------------------------------------------------------------------------------------------------ recording
@@ -305,7 +312,7 @@ def compare(bm_path, hl2_path):
             continue
         base, dist = st.fmean(x[1] for x in free), st.fmean(x[3] for x in hit)
         kept = st.fmean(x[1] for x in hit) / base
-        want = st.fmean(slowed(x[1], dist, 1.0) for x in free) / base
+        want = st.fmean(x[1] * frame_factor(x[1] * 60 * x[4] / 1000, x[4] / 1000, dist) for x in free) / base
         se = st.stdev(x[1] for x in hit) / math.sqrt(len(hit)) / base
         ok = abs(kept - want) <= max(0.06, 2.5 * se)
         n, bad = n + 1, bad + (not ok)

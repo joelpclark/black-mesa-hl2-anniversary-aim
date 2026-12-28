@@ -41,7 +41,8 @@ step    = frametime × 300 × alignF × sc_autoaim_scale × speedF × strafeF ×
 yaw     = ApproachAngle(targetYaw, yaw, step)                      pitch untouched
 ```
 
-Peak pull is 300 × 0.03 = 9°/s, and only while strafing. The aim point follows the target's movement.
+Peak pull is 300 × 0.03 = 9°/s for one run of this code, and only while strafing. HL2 runs it once per frame and once per tick, see
+"The frame rate" at the end. The aim point follows the target's movement.
 Standing still means no pull at all.
 
 ## HL2 Basic (mode 1) vs Enhanced (mode 2)
@@ -172,7 +173,7 @@ Consequence: no fixed look value matches HL2 at varying frame rates. With a fram
   Steam sensitivity ≈ 606 × 1.88 ≈ 1140.) These settings also scale gyro aiming, if gyro is used.
   Remaining differences: field of view, and Black Mesa ignores iron-sight scaling on this path.
 * **Aim assist:** config can't make Black Mesa's magnetism behave like HL2's. Black Mesa's is an always-on
-  yaw+pitch slerp, while HL2's is a 9°/s, yaw-only, strafe-only pull plus slowdown. Closest config approximation:
+  yaw+pitch slerp, while HL2's is a yaw-only, strafe-only pull (14 to 19°/s, see "The frame rate") plus slowdown. Closest config approximation:
   lower `sk_autoaim_magnetism2` a lot (for a gentle pull) and narrow the cone. A true match needs code changes.
 
 ## Call paths into the controller camera code (traced 2026-12-21, disassembly of installed builds)
@@ -396,11 +397,11 @@ searches land on the call sites above). Dry run on the BM soldier recording: Bla
 37% of samples; HL2's gate would have been on in 16%.
 
 ### v0.2 open questions
-1. **Frame-rate normalisation.** HL2's threshold (`in < 35`) and speed term use one camera call's movement, so
+1. **Frame-rate normalisation (answered 2026-12-28, see "The frame rate": the mod now follows the real frame rate).** HL2's threshold (`in < 35`) and speed term use one camera call's movement, so
    in HL2 itself they depend on frame rate. v0.2 scales movement to a 60 fps frame (HL2 on Steam Deck). Raw
    per-frame values would make the threshold 515°/s instead of 210°/s at 147 fps.
-2. **HL2's two camera calls per frame (answered 2026-12-21, see "HL2 slowdown, measured").** One call carries
-   practically the whole frame, so v0.2's threshold stands. Up to about 5% may go through the other call.
+2. **HL2's two camera calls per frame (answered 2026-12-28, see "The frame rate").** One call carries most of a frame's movement
+   and the other a leftover worth 0 to 4 ms of turning. The first answer, "practically the whole frame", came from 60 fps only.
 3. **Hard difficulty (answered).** HL2 has no aim assist on Hard. Black Mesa does (`skill.cfg` scale 4.21875), so on
    Hard v0.2 would slow the camera where HL2 wouldn't. The user plays Medium, where both games have it.
 4. **Target centre.** v0.2 uses Black Mesa's `BodyTarget` (`m_vecAutoAimPoint`); HL2 uses its own
@@ -409,7 +410,7 @@ searches land on the call sites above). Dry run on the BM soldier recording: Bla
    visible one (0x10363760; score 0x10363590 = 1 - miss^2/(radius x scale)^2, the formula HL2 uses). Between targets
    with the same radius the scale doesn't change the order, so v0.2 should get the enemy HL2 would pick. Mixed radii
    (enemy next to a barrel) can still differ. Read from code, not measured.
-6. **Flying NPCs.** HL2 skips the 8° deflection limit for `FL_FLY` targets; v0.2 can't see that flag.
+6. **Flying NPCs (fixed after beta 1).** HL2 skips the 8° deflection limit for `FL_FLY` targets; v0.2 can't see that flag.
 
 ### HL2 slowdown, measured (`tools/slowdown.py`, 2026-12-21)
 
@@ -489,7 +490,8 @@ an explosive barrel 207-328 units away at 60 fps, right stick never touched (0 o
 | 100-150 | 32 | 8.83 | 19.14 | 2.16 |
 | 150-400 | 867 | 8.91 | 18.12 | 2.02 |
 
-Result: 2.03 (+/- 0.02) times the formula, so both calls count and the pull peaks at about 18 deg/s. Single frames
+Result: 2.03 (+/- 0.02) times the formula, so both calls count and the pull peaks at about 18 deg/s here. That is not a constant:
+it depends on the frame rate, see "The frame rate". Single frames
 scatter because ticks and frames don't line up. The plugin applies the doubled step once per frame;
 `tests/rules_test.cpp` replays the recording through the plugin's own function: 1.009 over 1076 frames.
 
@@ -777,3 +779,49 @@ Up to beta 1 the mod used 48 for every enemy. That was too big for headcrabs and
 - The Gonarch stays at 48. With 2000 the slowdown would be on almost whenever it is in front of you.
 - `tests/run_hooks_test.cmd` runs Black Mesa's own functions on stand-in objects of 14 classes, in both modes.
 - Not checked in a running game yet.
+
+### The frame rate (2026-12-28, code and recordings)
+
+Up to beta 1 the mod pulled at a flat 18 deg/s and slowed as if every frame were 1/60 s. Both came from recordings at 60 fps only. HL2 was
+recorded again at 117, 88, 69 and 59 fps with one metrocop, Enhanced, Medium.
+
+**Strafe pull.** The pull runs in every frame and again in every 15 ms tick. Each run turns 9 deg/s x frametime, where the first tick of a
+frame uses the frame's time and any further ones the tick's. So for a frame of F seconds the peak is 9 x (1 + F/0.015) deg/s below 15 ms and
+9 x (3 - 0.015/F) above.
+
+| fps | Rule | Measured | Frames |
+|---|---|---|---|
+| 117.6 | 14.1 | 13.9 | 506 |
+| 88.5 | 15.6 | 15.7 | 574 |
+| 69.2 | 17.6 | 17.6 | 732 |
+
+`tests/rules_test.cpp` replays these and the older 60 fps barrel recording through `PullStep`: 1.001, 1.016, 0.992 and 0.991 (over the
+frames at least 1.5 deg from the aim point; closer than that HL2 arrives before using the full step).
+
+**Slowdown.** `pieces_hl2_enemy_*.csv` poll the view angle every 0.01 ms, so each camera run in a frame is visible.
+
+- HL2 refreshes Steam's movement before each frame (inputsystem 0x10005b90) and once in each tick, after that tick's camera run (engine
+  0x100e7310). A frame's turn therefore comes in two pieces: a leftover worth 0 to 4 ms of turning, and the rest.
+- The rule (factor 1 at 3.5 deg and up) applies to each piece. Over the enemy, 206 frames at 69 and 59 fps: the largest piece was 1.37 deg or
+  less, or 3.5 deg or more, never between. 1.37 is what the rule makes of 3.5.
+- Turn speed kept at full stick (248 deg/s): 44% at 117 fps, 43% at 88, 50% and 59% at 69, 90% and 93% at 59. At 69 fps the rule applied to
+  the recorded pieces gives 50.0%, against 50.1% measured in the same recording.
+
+The mod turns once per frame. `SlowdownForFrame` averages the rule over leftovers from 0 to 3 ms. Against HL2's pieces, scaled to nine turn
+speeds from 74 to 347 deg/s, it is typically within 1.3 points at 117 fps, 5.5 at 69 and 5.9 at 59. The 0 to 3 ms range comes from one Windows PC.
+
+HL2 only pulls and slows while it is in controller mode. After typing in the console, the left stick alone doesn't switch it back.
+
+Black Mesa's own movement, with the mod's camera fix, arrives evenly: in 4852 full-stick frames at 97 fps none were near zero.
+
+**Flying targets.** Both games' target searches skip the angle limit for `FL_FLY` (HL2 0x400, Black Mesa 0x800 in `m_fFlags`, server +0x108;
+the check is at 0x10363a8b). The mod reads the same flag from the server's object. Not checked in a running game yet.
+
+**Black Mesa's mode.** `CBreakableProp::Spawn` (0x1025a6f0) marks explosive barrels as targets only if the game rules' `GetAutoAimMode`
+(slot 71) returns 2, and `sk_autoaim_mode` is 1 by default. Mode 2 also allows wide targets while looking down 30 to 90 degrees
+(0x10363ae6). The single player rules' function is 0x10280920; the multiplayer rules have their own (0x101aae10, always 1). The mod replaces
+the first with `return 2`, so nothing is saved to the player's settings. The mark (0x20000 in `m_fFlags`) is part of a save. Not checked in a
+running game yet.
+
+**Zombies.** HL2 aims lower on a zombie that is flinching hard or in an "act busy" animation (0x10337640), Black Mesa only on a flinching one
+(0x103994a0). None of Black Mesa's 110 maps has an act busy goal for a zombie, so this can't come up.

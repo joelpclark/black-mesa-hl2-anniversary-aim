@@ -26,10 +26,12 @@ constexpr float kDistanceFactor = 0.25f;     // sc_autoaimdampen_distance_factor
 constexpr float kDistSqrRange = 9000000.0f;  // RemapValClamped(dist^2, 0, 3000^2, 0, 1)
 constexpr float kScale = 1.0f;               // sc_autoaim_scale
 constexpr float kInputPerDegree = 10.0f;     // HL2 turns 0.1 deg per unit of (Steam delta x 0.25)
+constexpr float kLargestLeftover = 0.003f;   // see SlowdownForFrame; from recordings at 59, 69 and 117 fps
+constexpr int kLeftoverSteps = 15;
 
 // --- Client: the strafe pull (hl2_complete client 0x10166b30), stock cvar values ---
 constexpr float kPullDegPerSec = 300.0f * 0.03f;  // 300 x sc_autoaim_magnetism, for one call
-constexpr float kPullCallsPerFrame = 2.0f;        // HL2 runs it per frame and per tick; measured 2.03 +/- 0.02
+constexpr float kHl2Tick = 0.015f;                // HL2 pulls in every frame and again in every tick, see PullRate
 
 // --- Client: the camera itself ---
 // HL2 turns 0.025 deg per unit of Steam camera movement. Black Mesa turns its look sensitivity x one tick
@@ -108,7 +110,8 @@ inline float RayMiss(Vec3 eye, Vec3 forward, Vec3 point) {
 
 // GetAutoaimScore > 0 plus AutoaimDeflection's range, behind and deflection checks, for one candidate.
 // eye: Weapon_ShootPosition; forward: from the view angles; center: GetAutoAimCenter of the target.
-inline bool WithinGate(Vec3 eye, Vec3 forward, float pitchDeg, Vec3 center, float radius) {
+// flying: both games let a flying target be at any angle, so only the radius counts for it.
+inline bool WithinGate(Vec3 eye, Vec3 forward, float pitchDeg, Vec3 center, float radius, bool flying = false) {
     Vec3 dir = Sub(center, eye);
     float dist2d = std::sqrt(dir.x * dir.x + dir.y * dir.y);
     if (dist2d > kMaxDist) return false;
@@ -118,7 +121,7 @@ inline bool WithinGate(Vec3 eye, Vec3 forward, float pitchDeg, Vec3 center, floa
     float dot = along / len;
     if (dot < 0.0f) return false;
     // Wild shots are refused unless looking down 30-90 deg (the mode 2 exception).
-    if (dot < kMaxDeflection && (pitchDeg < 30.0f || pitchDeg > 90.0f)) return false;
+    if (!flying && dot < kMaxDeflection && (pitchDeg < 30.0f || pitchDeg > 90.0f)) return false;
     float perpSqr = Dot(dir, dir) - along * along;  // squared distance from the crosshair ray
     return perpSqr <= radius * radius;
 }
@@ -138,6 +141,24 @@ inline float SlowdownFactor(float in, float distSqr) {
     return f < 1.0f ? f : 1.0f;
 }
 
+// The part of a whole frame's turn (degrees, one axis) that HL2 keeps while the target flag is set.
+// HL2 turns in two pieces per frame, a small leftover and the rest, and slows each piece that is under 3.5 degrees. So
+// full stick (248 deg/s) is slowed at 70 fps and up, not at 58 and down, and only some of the time in between. The
+// leftover is worth 0 to about 3 ms of turning and varies from frame to frame. The mod turns once per frame and can't
+// know HL2's leftover, so it takes the average over that range: the same drag as HL2 without its flicker.
+inline float SlowdownForFrame(float degrees, float dt, float distSqr) {
+    float in = std::fabs(degrees) * kInputPerDegree;
+    if (dt <= 0.0f) return SlowdownFactor(in, distSqr);
+    float kept = 0.0f;
+    for (int i = 0; i < kLeftoverSteps; ++i) {
+        float leftover = (i + 0.5f) / kLeftoverSteps * kLargestLeftover / dt;
+        if (leftover > 1.0f) leftover = 1.0f;
+        float rest = 1.0f - leftover;
+        kept += leftover * SlowdownFactor(in * leftover, distSqr) + rest * SlowdownFactor(in * rest, distSqr);
+    }
+    return kept / kLeftoverSteps;
+}
+
 inline float RemapClamped(float v, float a, float b, float c, float d) {
     float t = (v - a) / (b - a);
     return c + (d - c) * (t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t));
@@ -155,7 +176,15 @@ inline void AnglesOf(Vec3 v, float* pitchDeg, float* yawDeg) {
     *yawDeg = std::atan2(v.y, v.x) * r2d;
 }
 
-// How far (degrees) HL2 turns the view toward its target in dt seconds: full while strafing past it at 100+
+// HL2's strongest pull in degrees per second, for frames of dt seconds. HL2 runs the pull in every frame and again in
+// every tick (15 ms), and each run turns 9 deg/s x the frame's length. The first tick in a frame uses that length, any
+// others use the tick's. It comes to 14.0 at 120 fps, 18.9 at 60 and 23.0 at 30.
+inline float PullRate(float dt) {
+    if (dt <= 0.0f) return 0.0f;
+    return kPullDegPerSec * (dt < kHl2Tick ? 1.0f + dt / kHl2Tick : 3.0f - kHl2Tick / dt);
+}
+
+// How far (degrees) HL2 turns the view toward its target in a frame of dt seconds: full while strafing past it at 100+
 // units/s, nothing while standing still or walking straight toward it.
 inline float PullStep(Vec3 forward, Vec3 velocity, Vec3 toAim, float dt) {
     float speed = std::sqrt(Dot(velocity, velocity)), dist = std::sqrt(Dot(toAim, toAim));
@@ -163,7 +192,7 @@ inline float PullStep(Vec3 forward, Vec3 velocity, Vec3 toAim, float dt) {
     float speedF = RemapClamped(speed, 20.0f, 100.0f, 0.0f, 1.0f);
     float strafeF = RemapClamped(std::fabs(Dot(forward, velocity)) / speed, 0.707f, 0.975f, 1.0f, 0.0f);
     float alignF = RemapClamped(std::fabs(Dot(forward, toAim)) / dist, 0.8f, 1.0f, 0.0f, 1.0f);
-    return dt * kPullDegPerSec * kPullCallsPerFrame * kScale * speedF * strafeF * strafeF * alignF;
+    return dt * PullRate(dt) * kScale * speedF * strafeF * strafeF * alignF;
 }
 
 // Source ApproachAngle: turn from yaw toward target by at most step, the short way round.

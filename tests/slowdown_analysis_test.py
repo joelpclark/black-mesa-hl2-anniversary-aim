@@ -57,8 +57,8 @@ with tempfile.TemporaryDirectory() as d:
             print(text.getvalue())
 
 
-def simulate_bm(path, fps, effect=1.0, sticks=(1.0, 0.8, 0.7), seed=1):
-    """The plugin at a given frame rate: slows by HL2's rule on movement scaled to a 60 fps frame."""
+def simulate_bm(path, fps, effect=1.0, sticks=(1.0, 0.8, 0.7), seed=1, old=False):
+    """The plugin at a given frame rate: slows by HL2's rule for a frame of that length."""
     rnd = random.Random(seed)
     yaw, gate, next_gate, t, frame, rows = 90.0, 0, 0.0, 0.0, 1000, []
     for s in sticks:
@@ -70,7 +70,7 @@ def simulate_bm(path, fps, effect=1.0, sticks=(1.0, 0.8, 0.7), seed=1):
             if t >= next_gate:
                 gate, next_gate = int(abs(off) < 8.1), t + 0.1
             deg60 = 248.0 * ((s - 0.33) / 0.67) ** 1.5 / 60 * (1 + rnd.gauss(0, .05))
-            k = S.factor(10 * deg60, 192) if gate else 1.0
+            k = 1.0 if not gate else S.factor(10 * deg60, 192) if old else S.frame_factor(deg60 * 60 * dt, dt, 192)
             yaw = (yaw - deg60 * dt * 60 * (1 - effect * (1 - k))) % 360
             off = (yaw + 180) % 360 - 180
             has, nan = int(abs(off) < 25), math.nan
@@ -88,6 +88,7 @@ with tempfile.TemporaryDirectory() as d:
     for name, kw, want in [('Black Mesa at 60 fps matches', dict(fps=60), 'match'),
                            ('Black Mesa at 100 fps matches', dict(fps=100), 'match'),
                            ('Black Mesa at 144 fps matches', dict(fps=144), 'match'),
+                           ("beta 1's fixed 60 fps rule is caught at 100 fps", dict(fps=100, old=True), 'differs'),
                            ('slowdown not applied is caught', dict(fps=100, effect=0.0), 'differs'),
                            ('slowdown at 70% strength is caught', dict(fps=100, effect=0.7), 'differs')]:
         simulate_bm(bm, **kw)

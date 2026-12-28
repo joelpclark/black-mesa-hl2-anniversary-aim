@@ -6,6 +6,7 @@
 
 #include "aim_assist.h"
 #include "aim_limit.h"
+#include "aim_mode.h"
 #include "beeps.h"
 #include "bullet_bend.h"
 #include "camera_fix.h"
@@ -32,11 +33,13 @@ void TryInstall() {
     if (!hl2aim::MagnetismRemoved()) hl2aim::MagnetismRemoveInstall();
     if (!hl2aim::BulletBendInstalled()) hl2aim::BulletBendInstall();
     if (!hl2aim::AimLimitInstalled()) hl2aim::AimLimitInstall();
+    if (!hl2aim::AimModeInstalled()) hl2aim::AimModeInstall();
     if (!hl2aim::ReticleInstalled()) hl2aim::ReticleInstall();
 }
 
 void RemoveAll() {
     hl2aim::ReticleRestore();
+    hl2aim::AimModeRestore();
     hl2aim::AimLimitRestore();
     hl2aim::BulletBendRestore();
     hl2aim::MagnetismRestore();

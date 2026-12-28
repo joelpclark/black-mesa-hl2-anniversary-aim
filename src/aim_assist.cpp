@@ -47,8 +47,6 @@ bool FunctionPushes(const Module& m, uint8_t* fn, size_t len, const char* s) {
 
 // ---------------------------------------------------------------- slowdown state
 
-constexpr float kReferenceFrameTime = 1.0f / 60.0f;  // see SlowdownApply
-
 struct PlayerOffsets {
     ClientClass* cls = nullptr;
     int onTarget = -1;        // m_fOnTarget (bool)
@@ -199,7 +197,7 @@ bool EvaluateGate(uint8_t* player, uint8_t* target, const float angles[3]) {
         return true;
     }
     g_aimPoint = center;
-    return hl2::WithinGate(eye, forward, angles[0], center, TargetRadius(player, target));
+    return hl2::WithinGate(eye, forward, angles[0], center, TargetRadius(player, target), TargetFlying(target));
 }
 
 float TargetDistSqr(uint8_t* player, uint8_t* target) {
@@ -248,6 +246,8 @@ float Hl2TargetRadius(int entityIndex) {
     if (!player || !target || !g_player.ok() || ClassOf(player) != g_player.cls) return -1.0f;
     return TargetRadius(player, target);
 }
+
+bool Hl2TargetFlying(int entityIndex) { return TargetFlying(EntityByIndex(entityIndex)); }
 
 bool MagnetismRemoved() { return g_magRemoved; }
 
@@ -350,17 +350,13 @@ void AimAssistApply(const float before[3], float* viewangles, float realtime, fl
         return;
     }
 
-    // HL2's threshold and speed term use one frame's movement, and HL2 ran at 60 fps on the Steam Deck.
-    // Express this frame's movement as the movement a 60 fps frame would have had at the same turn rate,
-    // so the slowdown is the same at any Black Mesa frame rate. As in HL2, zoom doesn't count toward the threshold.
-    float slowDt = (dt <= 0.0f || dt > 0.25f) ? kReferenceFrameTime : dt;
-    float toReference = kReferenceFrameTime / slowDt;
+    // HL2's slowdown depends on how far one frame turns, so it changes with the frame rate, and so does this one.
+    // As in HL2, zoom doesn't count toward the threshold.
     float distSqr = TargetDistSqr(player, target);
     for (int axis = 0; axis < 2; ++axis) {
         float delta = viewangles[axis] - before[axis];
         if (delta == 0.0f) continue;
-        float in = std::fabs(delta) * toReference * hl2::kInputPerDegree;
-        viewangles[axis] = before[axis] + delta * hl2::SlowdownFactor(in, distSqr) * zoom;
+        viewangles[axis] = before[axis] + delta * hl2::SlowdownForFrame(delta, dt, distSqr) * zoom;
     }
     if (target && handle == g_gateTarget && !paused) StrafePull(player, target, handle, before, viewangles, dt);
 }
