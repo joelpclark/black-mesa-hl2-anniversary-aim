@@ -38,8 +38,8 @@ In a multiplayer game, hosted or joined, every part steps aside and Black Mesa r
 | Reticle | HL2's size, position, colors and low warnings, drawn from our own shapes. No Valve file is used. | Dots match in every pixel, curves are slightly different at the edges |
 | Low ammo beep | Plays when the ammo curve starts to flash red, by HL2's rule. The sound is Black Mesa's own `ammowarning.wav`, turned down to HL2's loudness. | Rule from HL2's code. Both sounds are three quick pulses, 0.24 s against HL2's 0.28 s |
 
-The reticle was built from HL2's Windows version. In screenshots from a Steam Machine, it matches HL2 in size and brightness. At 1080p, HL2's
-curves are exactly where the mod draws them, and its dots are one pixel lower. At 4K, HL2's parts are one or two pixels off.
+The reticle was built from HL2's Windows version and checked against exact captures of it at 1080p and 4K. In screenshots from a Steam Machine,
+it matches HL2 in size and brightness, and at 1080p in position too. At 4K there, HL2's parts are one or two pixels off.
 
 The numbers were measured on Windows. On a Steam Machine (Proton 11.0), the mod's own log showed a top turn speed of 250°/s, both at 1080p
 (120 fps) and at 4K (61 to 99 fps).
@@ -98,7 +98,7 @@ The .357 uses 60% of these, as in HL2.
 | v0.4 | HL2's bullet bending |
 | v0.5 | HL2's turn speed built in, HL2's target angle |
 | v0.6 | Zoom, reticle, low ammo beep, weapon cross, log file, off in multiplayer |
-| After v0.6.0-beta.1 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. No angle limit for flying enemies. Barrels are always targets |
+| After v0.6.0-beta.1 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. The strafe pull lasts until the next target check. It often stopped early before. No angle limit for flying enemies. Barrels are always targets. Below 1600 lines, the reticle's dots sit one pixel lower, like HL2's |
 
 ## What the log holds
 

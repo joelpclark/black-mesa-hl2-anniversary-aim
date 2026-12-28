@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
         Layout l = Place(1920, 1080, false, 1.0);
         Expect(l.curveWide == 22 && l.curveTall == 63 && l.leftX == 916 && l.rightX == 982 && l.curveY == 509,
                "reticle at 1080p: curves where HL2 puts them");
-        const int at[5][2] = {{959, 539}, {949, 539}, {969, 539}, {959, 531}, {959, 547}};
+        const int at[5][2] = {{959, 540}, {949, 540}, {969, 540}, {959, 532}, {959, 548}};  // from a capture of HL2
         bool same = true;
         for (int i = 0; i < 5; ++i) same = same && l.dots[i].x == at[i][0] && l.dots[i].y == at[i][1] && l.dots[i].wide == 1;
         Expect(same, "reticle at 1080p: five one-pixel dots where HL2 puts them");

@@ -714,7 +714,7 @@ pixels, trying heights within 5 px and shifts within 4 px of the rule.
 - Black Mesa: the best fit is exactly the rule, no shift: 28x81, ammo 14 of 17 with 14 empty rows. The dots are single pixels where expected.
 - HL2: the best heights are 162 (left) and 161 (right); the rule says 162, twice Black Mesa's 81.
 - HL2's parts sit slightly off the Windows rule: left curve 2 px right, right curve 1 px left and 1 px down, dots 1 px lower and about
-  half a pixel further right, with a softer edge. These are 4K pixels.
+  half a pixel further right, with a softer edge. These are 4K pixels, most likely from the native Linux version.
 - Compared on the same TV (Black Mesa's pixels count double), the parts are at most about 2 pixels apart at 4K, or 1 at 1080p.
 - Curve strength, blended in linear light: 0.52 to 0.56 in both games; 0x8A / 255 is 0.54.
 
@@ -736,10 +736,16 @@ Proton 11.0, Gaming Mode, one session at 1920x1080 and one at 3840x2160. No warn
 Reticle, fitted the same way as in the alpha 2 screenshots:
 
 - Black Mesa at 4K: the best fit is exactly the rule, no shift, 57x162. The dots are where expected.
-- HL2 at 1080p, with Proton forced: both curves fit the rule exactly, no shift, 28x81. All five dots are 1 px lower than the rule.
+- HL2 at 1080p, with Proton forced: both curves fit the rule exactly, no shift, 28x81. All five dots are 1 px lower than the rule (since corrected, see below).
 - Curve strength, blended in linear light: 0.53 to 0.55 in Black Mesa, 0.52 to 0.53 in HL2; the rule is 0.54.
 - HL2's 4K curves were 1 to 2 px off in the earlier screenshot. The resolution differs, and so may the version (Proton or native), so the
   reason isn't known.
+
+**The dots at 1 px (2026-12-28).** Exact captures of HL2 on Windows: at 1080p all five dots are 1 px lower than the mod drew them, as on the
+Steam Machine. At 4K they are where the mod draws them. HL2 asks for a 40 px font below 1600 lines, Windows makes one 39 px tall
+(`tmHeight`), and HL2 centers by the real height: 540 - 39/2 = 521, not 520. The 80 and 120 px fonts and every curve height from 16 to 420 come
+out as asked. The test used the asked height too, so it had the same mistake. It now uses the real one.
+At 4K on Windows the left dot's two side columns are equally bright; the mod draws them 189 and 140.
 
 ### Low ammo beep (2026-12-23, from code and files)
 
@@ -815,13 +821,50 @@ HL2 only pulls and slows while it is in controller mode. After typing in the con
 Black Mesa's own movement, with the mod's camera fix, arrives evenly: in 4852 full-stick frames at 97 fps none were near zero.
 
 **Flying targets.** Both games' target searches skip the angle limit for `FL_FLY` (HL2 0x400, Black Mesa 0x800 in `m_fFlags`, server +0x108;
-the check is at 0x10363a8b). The mod reads the same flag from the server's object. Not checked in a running game yet.
+the check is at 0x10363a8b). The mod reads the same flag from the server's object. Confirmed in game, see below.
 
 **Black Mesa's mode.** `CBreakableProp::Spawn` (0x1025a6f0) marks explosive barrels as targets only if the game rules' `GetAutoAimMode`
 (slot 71) returns 2, and `sk_autoaim_mode` is 1 by default. Mode 2 also allows wide targets while looking down 30 to 90 degrees
 (0x10363ae6). The single player rules' function is 0x10280920; the multiplayer rules have their own (0x101aae10, always 1). The mod replaces
-the first with `return 2`, so nothing is saved to the player's settings. The mark (0x20000 in `m_fFlags`) is part of a save. Not checked in a
-running game yet.
+the first with `return 2`, so nothing is saved to the player's settings. The mark (0x20000 in `m_fFlags`) is part of a save. Barrels are targets
+in game, see below.
 
 **Zombies.** HL2 aims lower on a zombie that is flinching hard or in an "act busy" animation (0x10337640), Black Mesa only on a flinching one
 (0x103994a0). None of Black Mesa's 110 maps has an act busy goal for a zombie, so this can't come up.
+
+### In the running game: the strafe pull stopped early (2026-12-28)
+
+Black Mesa with the mod, `bm_c2a5a`, one soldier, about 40 s per recording:
+
+- **Slowdown at full stick:** 50% of the turn speed kept at 103 fps (95% range 46 to 55, the rule gives 51 for those frames) and 85% at
+  58 fps (81 to 89, the rule gives 83).
+- **Strafe pull at 109 fps:** exactly the rule's strength in 59% of the frames where it should act, and no pull at all in the other 41%.
+
+HL2 picks its target every 0.1 s and keeps it until the next check: in the 70, 90 and 120 fps recordings no flagged frame is without a target.
+Black Mesa's `m_hAutoAimTarget` changes on any tick. The mod checked it every 0.1 s, but also needed it to be there in every frame, so the pull
+stopped as soon as Black Mesa let go: 37% of the flagged frames. `tools/strafe.py` leaves out frames without a target, which is why the v0.4
+recording didn't show this. `AimAssistApply` now uses the target from the last check. `tests/hold_test.cpp` covers it.
+
+With the fix, the same strafe at 117 fps gives 14.2 deg/s at the peak, against 14.1 by the rule (692 frames at least 1.5 deg from the aim point).
+It is at full strength in the frames after Black Mesa has let go, too. After a check that finds the crosshair on the enemy, the pull starts one frame
+later than in HL2: the aim point is then the crosshair itself, and the mod runs before the player moves in that frame. That is 37 of 779 frames,
+about 5%, and accounts for every frame without a pull.
+
+### In the running game: target sizes, barrels and flying enemies (2026-12-28)
+
+Slow sweeps for 30 s each, standing still. Distance between the crosshair ray and the aim point when the slowdown starts:
+
+| Target | Limit | Passes | Largest | Within the limit |
+|---|---|---|---|---|
+| Explosive barrel, `bm_c2a5a` | 24 | 21 | 35 | 20 |
+| Zombie cut in half, `bm_c1a1b` | 12 | 21 | 11.3 | 21 |
+| Headcrab, `bm_c1a1b` | 24 | 23 | 21.3 | 23 |
+| Alien Controller (flying), `bm_c4a3a` | 48 | 19 | 44.5 | 19 |
+| Apache, `bm_c2a5a` | 128 | 19 | 130.0, crosshair on its body | 19 |
+| Gonarch, `bm_c4a2a`, about 1250 units away | 48 | 21 | 256.1, crosshair on her body | 21 |
+
+- The one barrel start at 35 is unexplained (that recording kept no single frames). HL2's own barrel recordings have 1 of 35 past 24, at 26.
+- 10 of the 19 starts on the flying enemy were 8.5 to 12.0 deg off, past the normal 8.1 deg limit, with the view less than 30 deg down.
+- A start with the crosshair directly on the body counts at any size, as in HL2. The Apache had four starts off its body, 65 to 104 units
+  from the middle. The Gonarch had none: all 21 were on her body, and the slowdown ended within one 0.1 s check of leaving it.
+- With `sk_autoaim_mode 1`, Black Mesa's default, all 18 explosive barrels in `bm_c2a5a` were marked as targets.
