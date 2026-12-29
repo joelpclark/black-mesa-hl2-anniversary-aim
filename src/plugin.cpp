@@ -12,6 +12,7 @@
 #include "camera_fix.h"
 #include "log.h"
 #include "multiplayer.h"
+#include "object_targets.h"
 #include "play_log.h"
 #include "reticle.h"
 #include "user_config.h"
@@ -34,11 +35,13 @@ void TryInstall() {
     if (!hl2aim::BulletBendInstalled()) hl2aim::BulletBendInstall();
     if (!hl2aim::AimLimitInstalled()) hl2aim::AimLimitInstall();
     if (!hl2aim::AimModeInstalled()) hl2aim::AimModeInstall();
+    if (!hl2aim::ObjectTargetsInstalled()) hl2aim::ObjectTargetsInstall();
     if (!hl2aim::ReticleInstalled()) hl2aim::ReticleInstall();
 }
 
 void RemoveAll() {
     hl2aim::ReticleRestore();
+    hl2aim::ObjectTargetsRestore();
     hl2aim::AimModeRestore();
     hl2aim::AimLimitRestore();
     hl2aim::BulletBendRestore();
