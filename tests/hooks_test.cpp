@@ -8,6 +8,7 @@
 #include "../src/bullet_bend.h"
 #include "../src/camera_fix.h"
 #include "../src/multiplayer.h"
+#include "../src/object_targets.h"
 #include "../src/reticle.h"
 #include "../src/scan.h"
 #include "../src/target_size.h"
@@ -207,6 +208,58 @@ static void TestAimMode(const hl2aim::Module& server) {
     Expect(Text(server) == before, "removing the aim mode restores every byte");
 }
 
+// Which targets the search keeps: runs the changed call on stand-ins that use the game's own methods.
+static void TestObjectTargets(const hl2aim::Module& server) {
+    const std::vector<uint8_t> before = Text(server);
+    Expect(hl2aim::ObjectTargetsInstall(), "barrels: the change installs");
+    const std::vector<uint8_t> after = Text(server);
+    size_t first = after.size(), last = 0;
+    for (size_t i = 0; i < after.size(); ++i) {
+        if (after[i] != before[i]) { if (i < first) first = i; last = i; }
+    }
+    uint8_t* site = server.text.begin + first;
+    bool one = last >= first && last - first < 8 && *site == 0xE8 && InThisProgram(TargetOf(site));
+    Expect(one, "server: only that 8-byte call changed, and it goes to the plugin");
+    if (!one) return;
+
+    using AliveFn = bool(__fastcall*)(void*, void*);
+    auto ask = reinterpret_cast<AliveFn>(TargetOf(site));
+    uint32_t place;  // where the game's own call looks for IsAlive
+    std::memcpy(&place, &before[first + 2], 4);
+    constexpr size_t kLifeState = 0xE8;  // CBaseEntity::m_lifeState, 0 while alive
+    struct { const char* cls; uint8_t life; bool game, mod; } want[] = {
+        {"CPhysicsProp", 0, false, true},
+        {"CBreakableProp", 0, false, true},
+        {"CNPC_Human_Grunt", 0, true, true},
+        {"CNPC_Human_Grunt", 1, false, false},
+        {"CNPC_Human_Grunt", 2, false, false},
+        {"CHeadcrab", 0, true, true},
+        {"CHeadcrab", 2, false, false},
+    };
+    static uint8_t entity[0x4000];
+    for (const auto& w : want) {
+        void** table = MethodTable(server, w.cls);
+        bool ok = false;
+        if (table) {
+            std::memset(entity, 0, sizeof entity);
+            std::memcpy(entity, &table, 4);
+            entity[kLifeState] = w.life;
+            bool game = reinterpret_cast<AliveFn>(table[place / 4])(entity, nullptr);
+            bool mod = ask(entity, nullptr);
+            hl2aim::ServerPlayerLimit(16);
+            bool multiplayer = ask(entity, nullptr);
+            hl2aim::ServerPlayerLimit(1);
+            ok = game == w.game && mod == w.mod && multiplayer == w.game;
+        }
+        char what[160];
+        std::snprintf(what, sizeof what, "barrels: %s, life state %d: Black Mesa %s it, the mod %s it, multiplayer as Black Mesa",
+                      w.cls, w.life, w.game ? "keeps" : "skips", w.mod ? "keeps" : "skips");
+        Expect(ok, what);
+    }
+    hl2aim::ObjectTargetsRestore();
+    Expect(Text(server) == before, "removing the barrel change restores every byte");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::printf("usage: hooks_test \"<Black Mesa>\\bms\\bin\"\n");
@@ -226,6 +279,7 @@ int main(int argc, char** argv) {
 
     TestTargetSizes(server);
     TestAimMode(server);
+    TestObjectTargets(server);
 
     Expect(hl2aim::CameraFixInstall(), "camera fix installs");
     Expect(hl2aim::MagnetismRemoveInstall(), "Black Mesa's pull is removed");

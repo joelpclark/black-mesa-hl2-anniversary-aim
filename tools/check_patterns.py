@@ -254,5 +254,13 @@ tools = simg.vtables(b'CServerTools')
 lookup = len(tools) == 1 and re.match(from_source('kServerEntityPattern', 'target_size.cpp'), simg.d[simg.method(tools[0], 1):][:32], re.S)
 print('19. entity lookup in the server tools:', bool(lookup)); ok &= bool(lookup) and b'\0VSERVERTOOLS003\0' in simg.d
 
+# Near misses at barrels (mirrors src/object_targets.cpp): the search asks everything whether it is alive, and props say no.
+alive = [m.start() for m in re.finditer(from_source('kAlivePattern', 'object_targets.cpp'), simg.d, re.S)]
+npc = [m.start() for m in re.finditer(from_source('kNpcPattern', 'object_targets.cpp'), simg.d, re.S)]
+places = [struct.unpack_from('<I', simg.d, p)[0] // 4 for p in [a + 6 for a in alive] + [n + 7 for n in npc]]
+no = [simg.d[simg.method(simg.vtables(b'CPhysicsProp')[0], s):][:3] == b'\x32\xc0\xc3' for s in places]
+print('20. alive check in the search:', [hex(simg.va(a)) for a in alive], ' props answer no to alive and to NPC:', no)
+ok &= len(alive) == 1 and len(npc) == 1 and no == [True, True]
+
 print('ALL CHECKS PASS' if ok else 'CHECK FAILED')
 sys.exit(0 if ok else 1)

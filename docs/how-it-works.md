@@ -32,8 +32,8 @@ In a multiplayer game, hosted or joined, every part steps aside and Black Mesa r
 | Slowdown | The camera slows down near an enemy by HL2's rules, updated every 0.1 s. How near depends on the enemy, see [target sizes](#target-sizes). It changes with the [frame rate](#frame-rate). | HL2 measured at 59, 69, 88 and 117 fps |
 | Strafe pull | While you strafe past an enemy, the view turns toward it by up to 14° per second at 120 fps and 19° at 60. Nothing happens while you stand still. | HL2 measured at 59, 69, 88 and 117 fps, all within 2% |
 | Bullet bending | A near miss is turned 90% of the way toward the enemy. Shots aimed straight at an enemy aren't touched. Pistol, .357, MP5 and shotgun. | From HL2's code, checked in play with all four guns |
-| Target angle | Targets are found up to 8.1° from the crosshair instead of 7.2°, which helps with close enemies. Flying enemies have no such limit, as in both games. | From HL2's code |
-| Barrels | Explosive barrels are always targets. By default, Black Mesa only makes them targets when `sk_autoaim_mode` is 2. The mod doesn't change that setting. | From both games' code |
+| Target angle | Targets are found up to 8.1° from the crosshair instead of 7.2°, which helps with close enemies. Flying enemies don't have this limit, as in both games. | From HL2's code |
+| Barrels | Explosive barrels are always targets. By default, Black Mesa only makes them targets when `sk_autoaim_mode` is 2. The mod doesn't change that setting. Near misses count for them too. Black Mesa only notices a barrel when the crosshair is right on it. | From both games' code |
 | Zoom | Turning slows down in step with the field of view. | 27.7°/s with the crossbow and 152.7°/s with the .357, HL2's rule gives 27.4 and 150.9 |
 | Reticle | HL2's size, position, colors and low warnings, drawn from our own shapes. No Valve file is used. | Dots match in every pixel, curves are slightly different at the edges |
 | Low ammo beep | Plays when the ammo curve starts to flash red, by HL2's rule. The sound is Black Mesa's own `ammowarning.wav`, turned down to HL2's loudness. | Rule from HL2's code. Both sounds are three quick pulses, 0.24 s against HL2's 0.28 s |
@@ -87,6 +87,8 @@ The .357 uses 60% of these, as in HL2.
   mod, barrels stay unmarked in the levels you've already visited. New levels are fine.
 - **Recoil during long bursts.** When deciding whether you're aiming straight at an enemy, Black Mesa's code ignores the recoil its own guns
   add. HL2 has no separate recoil value, so a long burst can be corrected a little differently.
+- **Enemies right in front of you.** HL2 has no angle limit for flying enemies, or when you look steeply down. Black Mesa still has a wide one, 32° on
+  Medium. It only matters for enemies closer than about 91 units, a little more than the player's height.
 
 ## Version history
 
@@ -98,7 +100,8 @@ The .357 uses 60% of these, as in HL2.
 | v0.4 | HL2's bullet bending |
 | v0.5 | HL2's turn speed built in, HL2's target angle |
 | v0.6 | Zoom, reticle, low ammo beep, weapon cross, log file, off in multiplayer |
-| v0.6.0-beta.2 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. The strafe pull lasts until the next target check. It often stopped early before. No angle limit for flying enemies. Barrels are always targets. Below 1600 lines, the reticle's dots sit one pixel lower, like HL2's |
+| v0.6.0-beta.2 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. The strafe pull lasts until the next target check. It often stopped early before. No angle limit for flying enemies. Barrels are always marked as targets, but only noticed with the crosshair right on them. Below 1600 lines, the reticle's dots sit one pixel lower, like HL2's |
+| v0.6.0-beta.3 | Near misses count for explosive barrels: shots bend toward them, and the camera slows down beside them |
 
 ## What the log holds
 

@@ -856,15 +856,64 @@ Slow sweeps for 30 s each, standing still. Distance between the crosshair ray an
 
 | Target | Limit | Passes | Largest | Within the limit |
 |---|---|---|---|---|
-| Explosive barrel, `bm_c2a5a` | 24 | 21 | 35 | 20 |
+| Explosive barrel, `bm_c2a5a` (proves nothing, see below) | 24 | 21 | 35 | 20 |
 | Zombie cut in half, `bm_c1a1b` | 12 | 21 | 11.3 | 21 |
 | Headcrab, `bm_c1a1b` | 24 | 23 | 21.3 | 23 |
 | Alien Controller (flying), `bm_c4a3a` | 48 | 19 | 44.5 | 19 |
 | Apache, `bm_c2a5a` | 128 | 19 | 130.0, crosshair on its body | 19 |
 | Gonarch, `bm_c4a2a`, about 1250 units away | 48 | 21 | 256.1, crosshair on her body | 21 |
 
-- The one barrel start at 35 is unexplained (that recording kept no single frames). HL2's own barrel recordings have 1 of 35 past 24, at 26.
+- **The barrel row is wrong as evidence.** On a direct hit the aim point is the spot under the crosshair, so its distance says nothing about near
+  misses, and Black Mesa never found a barrel any other way (next section).
 - 10 of the 19 starts on the flying enemy were 8.5 to 12.0 deg off, past the normal 8.1 deg limit, with the view less than 30 deg down.
 - A start with the crosshair directly on the body counts at any size, as in HL2. The Apache had four starts off its body, 65 to 104 units
   from the middle. The Gonarch had none: all 21 were on her body, and the slowdown ended within one 0.1 s check of leaving it.
 - With `sk_autoaim_mode 1`, Black Mesa's default, all 18 explosive barrels in `bm_c2a5a` were marked as targets.
+
+### Near misses at barrels never counted (2026-12-28)
+
+Beta 2, one explosive barrel in `bm_c2a5a`, 340 units away, single Glock shots from one spot. Its health was raised so it survived, and it was
+fixed in place. The rule was worked out from the eye, the aim and the barrel's position, not from the mod's own numbers.
+
+| Aim | Shots | Rule | Bent | Barrel lost health |
+|---|---|---|---|---|
+| On the barrel | 4 | leave alone | 0 | 32 in total, 8 per shot |
+| 18.6 and 18.9 units from its middle | 8 | bend (limit 24) | **0** | 0 |
+| 28.9 to 57.5 units | 16 | leave alone | 0 | 0 |
+
+For the 8 near misses the game's own `GetAutoaimVector` returned no target. The barrel was in the search's list, with its mark. The cause is one check:
+
+- HL2's search (0x101fbd00) skips a target if `IsNPC()` and not `IsAlive()` (0x101fc123).
+- Black Mesa's (0x10363760) skips it if not `IsAlive()` (0x10363889), whatever it is. Props always answer false (0x10222830), in both games.
+
+A direct hit takes a separate path without that check, so barrels were targets only with the crosshair right on them. It also explains why the first
+barrel recordings fitted a radius of 15 to 18 instead of 24: the barrel itself is 29 wide.
+
+The mod now asks HL2's question at that call (`src/object_targets.cpp`), and leaves it alone in multiplayer.
+With that change, same barrel, distance and gun:
+
+| Aim | Shots | Rule | Bent | Hit the barrel | Camera slowdown on |
+|---|---|---|---|---|---|
+| 18.7 and 20.4 units from its middle | 12 | bend | 12 | 12 | 12 |
+| 49.2 units | 4 | leave alone | 0 | 0 | 0 |
+
+The bent shots went 1.9 to 2.0 units from its middle. The slowdown wasn't recorded in the run without the change.
+
+The rest of the two searches was compared check by check. One difference is left: Black Mesa also refuses anything outside
+`sk_autoaim_consideration_cone` (41, 32 and 16 deg by difficulty), where HL2 only refuses what is behind the player. It matters for the two cases with
+no 8.1 deg limit, flying targets and looking down 30 to 90 deg, and only within 73, 91 and 177 units for a 48 unit target.
+
+The room for a near miss is small in both games. The explosive barrel is the same model, 29 wide and 46 tall, so the 24 units reach about 9 past each
+side and 1 past the top. Closer than about 100 units, the 8.1 deg limit is inside the barrel. The ordinary barrels are never targets.
+
+### Beta 2 on a Steam Machine (2026-12-28, from the mod's log and screenshots)
+
+Proton 11.0, no warnings.
+
+| | 4K, `bm_c2a5a` | 1080p, `bm_c1a2a` to `bm_c1a2c` |
+|---|---|---|
+| Play time | 11 min | 21 min |
+| Frame rate, per minute of play | mostly 62 to 97 fps | about 120 fps |
+| Shots: all / bent / already on target | 563 / 194 / 95 | 279 / 68 / 136 |
+
+At 1080p all five dots are on the same pixels as HL2's. At 4K they are unchanged from beta 1.
