@@ -383,12 +383,12 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 1200; ++i) s.Frame(1.0f / 120.0f, i < 600 ? 247.0f / 120.0f : 0.0f, i >= 900, i == 1000 ? 0.25f : 1.0f);
         Expect(Near(s.topTurn, 247.0f, 0.5f), "a steady 247 deg/s turn is reported as 247");
         s.Frame(0.08f, 0.0f, false, 1.0f);
-        for (int i = 0; i < 5; ++i) s.Shot(i < 2, i < 4);
+        for (int i = 0; i < 9; ++i) s.Shot(i < 4, i < 7, i == 0 || i == 5 || i == 6 || i == 8);
         char line[320];
         s.Format(line, sizeof line);
         std::printf("      %s\n", line);
         Expect(std::string(line) == "Play 10 s: 119 fps, longest frame 80 ms, 1 over 50 ms | top turn 247 deg/s, zoomed to 25% | "
-                                    "slowed by enemies 25% of the time | 5 shots: 2 bent, 2 already on target", "the summary line");
+                                    "slowed by enemies 25% of the time | 9 shots: 4 bent, 3 already on target (barrels: 1 and 2)", "the summary line");
     }
 
     std::printf(g_failures ? "\n%d FAILED\n" : "\nALL TESTS PASS\n", g_failures);

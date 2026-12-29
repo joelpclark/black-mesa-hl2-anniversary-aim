@@ -67,8 +67,9 @@ bool IsPlayer(void* object) {
     }
 }
 
-// The shot HL2 would fire: true and `out` when a near miss is bent. Only called for the player's own shots.
-bool BendShot(void* shooter, const float* position, const float* angles, float out[3]) {
+// The shot HL2 would fire: true and `out` when a near miss is bent. `barrel`: the game's target is an object. Only called
+// for the player's own shots.
+bool BendShot(void* shooter, const float* position, const float* angles, float out[3], bool* barrel) {
     AutoaimParams params{};
     params.entity = 0xFFFFFFFFu;
     params.scale = kSearchScale;
@@ -77,9 +78,11 @@ bool BendShot(void* shooter, const float* position, const float* angles, float o
     hl2aim_debug.onTarget = params.onTargetNatural;
     hl2aim_debug.candidate = params.assisting;
     hl2aim_debug.miss = hl2aim_debug.radius = -1.0f;
-    if (!params.assisting || params.entity == 0xFFFFFFFFu) return false;
-
+    if (params.entity == 0xFFFFFFFFu) return false;
     const int target = static_cast<int>(params.entity & kEntityIndexMask);
+    *barrel = TargetIsObject(target);
+    if (!params.assisting) return false;
+
     float radius = Hl2TargetRadius(target);
     if (radius <= 0.0f) return false;
     hl2::Vec3 eye{position[0], position[1], position[2]};
@@ -101,8 +104,9 @@ int __cdecl FireHook(void* shooter, const float* position, const float* angles, 
     float bent[3];
     if (shooter && position && angles && !Multiplayer() && ControllerActive() && IsPlayer(shooter)) {
         const float* aimed = angles;
-        bool bend = BendShot(shooter, position, angles, bent);
-        PlayLogShot(bend, hl2aim_debug.onTarget != 0);
+        bool barrel = false;
+        bool bend = BendShot(shooter, position, angles, bent, &barrel);
+        PlayLogShot(bend, hl2aim_debug.onTarget != 0, barrel);
         if (bend) {
             angles = bent;
             ++hl2aim_debug.bent;

@@ -168,14 +168,15 @@ Vec3 EyePosition(uint8_t* player) {
     return {origin.x + viewOffset.x, origin.y + viewOffset.y, origin.z + viewOffset.z};
 }
 
+bool IsProp(uint8_t* target) {
+    ClientClass* cls = ClassOf(target);
+    return cls && cls->networkName && std::strstr(cls->networkName, "Prop");
+}
+
 // HL2's GetAutoAimRadius x WeaponAutoAimScale for this target and the weapon in hand.
 float TargetRadius(uint8_t* player, uint8_t* target) {
     float radius = TargetSize(player, target);
-    if (radius <= 0.0f) {
-        ClientClass* tc = ClassOf(target);
-        bool prop = tc && tc->networkName && std::strstr(tc->networkName, "Prop");
-        radius = prop ? hl2::kPropRadius : hl2::kNpcRadius;
-    }
+    if (radius <= 0.0f) radius = IsProp(target) ? hl2::kPropRadius : hl2::kNpcRadius;
 
     uint8_t* weapon = EntityByHandle(Read<uint32_t>(player, g_player.activeWeapon));
     ClientClass* wc = ClassOf(weapon);
@@ -248,6 +249,8 @@ float Hl2TargetRadius(int entityIndex) {
 }
 
 bool Hl2TargetFlying(int entityIndex) { return TargetFlying(EntityByIndex(entityIndex)); }
+
+bool TargetIsObject(int entityIndex) { return IsProp(EntityByIndex(entityIndex)); }
 
 bool MagnetismRemoved() { return g_magRemoved; }
 

@@ -5,7 +5,7 @@
 namespace hl2aim {
 
 void PlayLogFrame(float dt, float yaw, bool slowdown, float zoom);
-void PlayLogShot(bool bent, bool onTarget);
+void PlayLogShot(bool bent, bool onTarget, bool barrel);  // barrel: the target is an object, not an enemy
 void PlayLogFlush();  // write what has been collected since the last line, if it's more than a few seconds
 
 } // namespace hl2aim

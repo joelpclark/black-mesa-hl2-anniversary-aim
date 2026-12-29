@@ -102,9 +102,11 @@ The .357 uses 60% of these, as in HL2.
 | v0.6 | Zoom, reticle, low ammo beep, weapon cross, log file, off in multiplayer |
 | v0.6.0-beta.2 | The right target sizes for headcrabs, zombies cut in half and the Apache. They were 48 before. Slowdown and strafe pull follow the frame rate like HL2's. They acted like 60 fps before. The strafe pull lasts until the next target check. It often stopped early before. No angle limit for flying enemies. Barrels are always marked as targets, but only noticed with the crosshair right on them. Below 1600 lines, the reticle's dots sit one pixel lower, like HL2's |
 | v0.6.0-beta.3 | Near misses count for explosive barrels: shots bend toward them, and the camera slows down beside them |
+| v0.6.0-beta.4 | Keeps the log of every session, and counts shots at barrels |
 
 ## What the log holds
 
 `bms/addons/hl2aim.log` has the mod's own messages, the date and time, the Windows or Proton version, level names, and a play summary about
-once a minute: frame rate, top turn speed, zoom, and how many shots were bent. It has no personal names or folder paths. The previous log is
-kept as `hl2aim_previous.log`.
+once a minute: frame rate, top turn speed, zoom, and how many shots were bent, with the ones at explosive barrels also counted on their own.
+It has no personal names or folder paths. Older logs are kept in `bms/addons/hl2aim_logs`, named after when each session ended. They are small,
+about 10 KB for half an hour, and you can delete them any time.
