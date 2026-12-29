@@ -30,6 +30,17 @@ static std::string ReadAll(const std::string& path) {
     return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
 }
 
+static void WriteOld(const std::string& path, const char* text) {  // a log from 2026-01-02 03:04:05
+    { std::ofstream(path, std::ios::binary) << text; }
+    SYSTEMTIME t{2026, 1, 0, 2, 3, 4, 5, 0};
+    FILETIME local, utc;
+    SystemTimeToFileTime(&t, &local);
+    LocalFileTimeToFileTime(&local, &utc);
+    HANDLE f = CreateFileA(path.c_str(), FILE_WRITE_ATTRIBUTES, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+    SetFileTime(f, nullptr, nullptr, &utc);
+    CloseHandle(f);
+}
+
 struct Plugin {  // the first methods of IServerPluginCallbacks, in order
     virtual bool Load(void* engineFactory, void* gameFactory) = 0;
     virtual void Unload() = 0;
@@ -56,6 +67,14 @@ int main(int argc, char** argv) {
     std::memcpy(code, body, sizeof body);
     g_slots[36] = code;
 
+    // Two old logs with the same time, and one already kept under that name.
+    const std::string kept = root + "\\addons\\hl2aim_logs\\hl2aim_2026-01-02_03-04-05";
+    CreateDirectoryA((root + "\\addons\\hl2aim_logs").c_str(), nullptr);
+    for (const char* end : {"_2.log", "_3.log"}) DeleteFileA((kept + end).c_str());
+    WriteOld(kept + ".log", "kept before");
+    WriteOld(root + "\\addons\\hl2aim_previous.log", "the one before");
+    WriteOld(log, "the last one");
+
     HMODULE dll = LoadLibraryA((root + "\\addons\\hl2aim.dll").c_str());
     Expect(dll != nullptr, "the plugin loads");
     if (!dll) return 1;
@@ -66,6 +85,11 @@ int main(int argc, char** argv) {
     if (!plugin) return 1;
     Expect(plugin->Load(reinterpret_cast<void*>(&EngineFactory), nullptr), "Load succeeds");
     Expect(g_commands.empty(), "no command is run at startup");
+    Expect(ReadAll(kept + ".log") == "kept before", "a log that was already kept isn't replaced");
+    Expect(ReadAll(kept + "_2.log") == "the one before" && ReadAll(kept + "_3.log") == "the last one",
+           "both old logs are kept, named after their time");
+    Expect(ReadAll(root + "\\addons\\hl2aim_previous.log").empty() && ReadAll(log).find("the last one") == std::string::npos,
+           "and the new log starts empty");
     plugin->LevelInit("test");
     plugin->ServerActivate(nullptr, 0, 1);
     Expect(ReadAll(log).find("the mod is off") == std::string::npos, "single player: the mod stays on");
@@ -85,6 +109,19 @@ int main(int argc, char** argv) {
     Expect(text.find("Level test2.") != std::string::npos, "each level is noted");
     Expect(text.find(":\\") == std::string::npos && text.find("Users") == std::string::npos, "the log has no folder paths");
     plugin->Unload();
+    FreeLibrary(dll);
+
+    // Another program holds the log so it can't be moved: the next session must add to it, not replace it.
+    text = ReadAll(log);
+    HANDLE held = CreateFileA(log.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    dll = LoadLibraryA((root + "\\addons\\hl2aim.dll").c_str());
+    create = dll ? reinterpret_cast<Factory>(GetProcAddress(dll, "CreateInterface")) : nullptr;
+    plugin = create ? static_cast<Plugin*>(create("ISERVERPLUGINCALLBACKS003", nullptr)) : nullptr;
+    bool again = held != INVALID_HANDLE_VALUE && plugin && plugin->Load(reinterpret_cast<void*>(&EngineFactory), nullptr);
+    std::string both = ReadAll(log);
+    Expect(again && both.size() > text.size() && both.compare(0, text.size(), text) == 0, "a log that can't be moved is added to, not lost");
+    if (plugin) plugin->Unload();
+    CloseHandle(held);
     std::printf(g_failures ? "\n%d FAILED\n" : "\nALL TESTS PASS\n", g_failures);
     return g_failures ? 1 : 0;
 }

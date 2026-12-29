@@ -27,5 +27,6 @@ void AimAssistReset();
 bool ControllerActive();                 // AimAssistApply ran within the last half second
 float Hl2TargetRadius(int entityIndex);  // HL2's radius x weapon scale for this target, or -1 if unknown
 bool Hl2TargetFlying(int entityIndex);   // no angle limit for this target
+bool TargetIsObject(int entityIndex);    // a barrel or other prop, not an enemy
 
 } // namespace hl2aim

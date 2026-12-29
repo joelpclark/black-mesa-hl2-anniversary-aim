@@ -22,6 +22,8 @@ struct PlayStats {
     int shots = 0;
     int bent = 0;
     int onTarget = 0;
+    int barrelBent = 0;  // how many of those were at explosive barrels
+    int barrelOnTarget = 0;
     float windowTime = 0.0f;
     float windowTurn = 0.0f;
 
@@ -46,18 +48,24 @@ struct PlayStats {
         }
     }
 
-    void Shot(bool wasBent, bool wasOnTarget) {
+    void Shot(bool wasBent, bool wasOnTarget, bool atBarrel) {
         ++shots;
-        if (wasBent) ++bent;
-        else if (wasOnTarget) ++onTarget;
+        if (wasBent) {
+            ++bent;
+            if (atBarrel) ++barrelBent;
+        } else if (wasOnTarget) {
+            ++onTarget;
+            if (atBarrel) ++barrelOnTarget;
+        }
     }
 
     void Format(char* out, size_t size) const {
         std::snprintf(out, size,
                       "Play %.0f s: %.0f fps, longest frame %.0f ms, %d over 50 ms | top turn %.0f deg/s, zoomed to %.0f%% | "
-                      "slowed by enemies %.0f%% of the time | %d shots: %d bent, %d already on target",
+                      "slowed by enemies %.0f%% of the time | %d shots: %d bent, %d already on target (barrels: %d and %d)",
                       seconds, seconds > 0.0f ? frames / seconds : 0.0f, longest * 1000.0f, stalls, topTurn,
-                      minZoom * 100.0f, seconds > 0.0f ? 100.0f * slowed / seconds : 0.0f, shots, bent, onTarget);
+                      minZoom * 100.0f, seconds > 0.0f ? 100.0f * slowed / seconds : 0.0f, shots, bent, onTarget,
+                      barrelBent, barrelOnTarget);
     }
 };
 

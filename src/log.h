@@ -1,12 +1,12 @@
 // Log lines go to the game's console (through tier0's exported Msg/Warning, no Source SDK needed) and to
-// hl2aim.log next to the plugin. The log never contains names or folder paths.
+// hl2aim.log next to the plugin. Older logs are kept in hl2aim_logs. The log never contains names or folder paths.
 #pragma once
 
 #include <string>
 
 namespace hl2aim {
 
-void LogInit();                    // finds the console functions and starts a new hl2aim.log
+void LogInit();                    // finds the console functions, files the last log away and starts a new one
 void LogSystem();                  // date, and whether this is Windows or Proton
 void LogModule(const char* name);  // which build of a game file is running
 void Log(const char* fmt, ...);

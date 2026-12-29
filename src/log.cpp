@@ -32,6 +32,28 @@ void Emit(bool console, MsgFn fn, const char* level, const char* fmt, va_list ar
     }
 }
 
+// Moves an old log to hl2aim_logs, named after the time of its last line. Never replaces a file. If the move fails, the
+// old log stays where it is.
+void KeepLog(const std::string& dir, const char* name) {
+    const std::string from = dir + name;
+    WIN32_FILE_ATTRIBUTE_DATA info;
+    FILETIME local;
+    SYSTEMTIME t;
+    if (!GetFileAttributesExA(from.c_str(), GetFileExInfoStandard, &info)) return;
+    if (!FileTimeToLocalFileTime(&info.ftLastWriteTime, &local) || !FileTimeToSystemTime(&local, &t)) return;
+
+    const std::string folder = dir + "hl2aim_logs";
+    CreateDirectoryA(folder.c_str(), nullptr);
+    char stamp[64];
+    std::snprintf(stamp, sizeof stamp, "\\hl2aim_%04d-%02d-%02d_%02d-%02d-%02d", t.wYear, t.wMonth, t.wDay, t.wHour,
+                  t.wMinute, t.wSecond);
+    std::string to = folder + stamp + ".log";
+    for (int i = 2; !MoveFileA(from.c_str(), to.c_str()); ++i) {
+        if (GetLastError() != ERROR_ALREADY_EXISTS || i > 99) return;
+        to = folder + stamp + "_" + std::to_string(i) + ".log";
+    }
+}
+
 } // namespace
 
 std::string PluginFolder() {
@@ -54,9 +76,10 @@ void LogInit() {
 
     std::string dir = PluginFolder();
     if (g_file || dir.empty()) return;
-    std::string path = dir + "hl2aim.log";
-    MoveFileExA(path.c_str(), (dir + "hl2aim_previous.log").c_str(), MOVEFILE_REPLACE_EXISTING);
-    g_file = _fsopen(path.c_str(), "w", _SH_DENYNO);  // other programs can read it while the game runs
+    KeepLog(dir, "hl2aim_previous.log");  // from versions that only kept one old log
+    KeepLog(dir, "hl2aim.log");
+    // Appends, so a log that couldn't be moved isn't lost. Other programs can read it while the game runs.
+    g_file = _fsopen((dir + "hl2aim.log").c_str(), "a", _SH_DENYNO);
 }
 
 void LogSystem() {

@@ -74,7 +74,8 @@ remembers this setting. To undo it later, enter `hud_fastswitch 1` in the consol
 
 ## Something not working?
 
-Look for `bms/addons/hl2aim.log` in the `Black Mesa` folder. The mod writes it every time the game starts.
+Look for `bms/addons/hl2aim.log` in the `Black Mesa` folder. The mod starts a new one every time the game
+starts, and keeps the older ones in `bms/addons/hl2aim_logs`.
 
 - **There's no log:** the mod didn't load. Check that the files are in the right place and, on SteamOS/Linux, that Proton is forced.
 - **The log has a warning:** a Black Mesa update may have changed something the mod needs. It leaves that part of the game as it was.

@@ -18,7 +18,7 @@ void PlayLogFrame(float dt, float yaw, bool slowdown, float zoom) {
     if (g_stats.seconds >= kEvery) PlayLogFlush();
 }
 
-void PlayLogShot(bool bent, bool onTarget) { g_stats.Shot(bent, onTarget); }
+void PlayLogShot(bool bent, bool onTarget, bool barrel) { g_stats.Shot(bent, onTarget, barrel); }
 
 void PlayLogFlush() {
     if (g_stats.seconds >= kAtLeast) {
